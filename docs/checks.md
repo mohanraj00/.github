@@ -44,7 +44,7 @@ Requires a clean review of the current head from the other harness. The builder 
 | Builder | Passes when |
 |---|---|
 | Claude, or no harness | A completed Codex code review of the current head has no findings, or each Codex thread is resolved. |
-| Codex or agy | The latest Claude code review of the current head gives `Findings: 0`, and its marker names the current merge base. |
+| Codex or agy | The latest Claude code review of the current head gives a count of 0, and its marker names the current merge base. |
 | Any | The owner adds `cross-reviewed` after an agy or owner review of the current head. |
 
 A new commit on the base branch does not change the merge base, so a Claude review stays valid. A base change of the PR stops it. The check fails if the owner login posted more than 3 `@codex review` requests, unless the `review-cap-lifted` label applies to the current head.

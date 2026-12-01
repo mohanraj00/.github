@@ -58,8 +58,10 @@ TRUSTED_RUN = {'path': gate.CLAUDE_WORKFLOW, 'event': 'issue_comment', 'head_bra
 
 
 def review_body(status, head, text, kind=None, run=None, base=BASE):
-    """Return a Claude comment. Each comment gets its own run ID, as each run of the workflow posts one comment."""
-    return comment_body(status, head, text, kind, run or str(next(RUNS)), base)
+    """Return a Claude comment. Each comment gets its own run ID, as each run of the workflow posts one comment.
+    A first line Findings: N stands for the structured count N of the model. A text with no such line has no count."""
+    count = re.match(r'Findings: (\d+)$', (text or '').split('\n')[0])
+    return comment_body(status, head, text, kind, run or str(next(RUNS)), base, count and count.group(1))
 
 
 class Fake:

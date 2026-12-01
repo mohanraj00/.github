@@ -37,7 +37,7 @@ Head: 1a2b3c4"
 
 ## Result
 
-The `post` job posts the review. The first count line is `Findings: N`. If `N` is `0` for the current head, the `cross-review` check of a Codex-built or agy-built PR passes.
+The CLI gives the review as structured output with 3 fields: `review` (the text), `findings` (the count) and `complete` (true if the model read all of the diff). The `review` job checks the fields. The `post` job posts the text with a marker. The marker count comes only from the `findings` field, never from a count line in the text. If the count is `0` for the current head, the `cross-review` check of a Codex-built or agy-built PR passes.
 
 ## Limits of the requests
 
@@ -56,4 +56,4 @@ The `post` job posts the reason when the `gate` job stops a request.
 | `Stage 2 needs an owner approval of head <SHA> on base <branch> before a review. …` | A fork PR has no owner approval of the current head. | The owner reads the diff and approves. |
 | `The gate cannot get the merge base of head <SHA> and base <branch>.` | The API gave no merge base. | Run the failed job again. |
 | `The claude-review check runs only for an issue_comment event on a PR.` | The workflow ran for a different event. | Use the template triggers. |
-| `findings=unknown` in the marker | The count line does not agree with the review text. | A new request for the same head does not start. Fix the findings, push, and ask again for the new head. If the review has no finding, the owner reviews the change and adds `cross-reviewed`. See [Known limits](known-limits.md#count-of-a-model-review). |
+| `findings=unknown` in the marker | The model did not read all of the diff, or the review text does not agree with the count. | A new request for the same head does not start. Fix the findings, push, and ask again for the new head. If the review has no finding, the owner reviews the change and adds `cross-reviewed`. See [Known limits](known-limits.md#count-of-a-model-review). |
