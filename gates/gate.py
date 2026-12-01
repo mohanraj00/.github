@@ -277,9 +277,18 @@ def markdown(text):
 
 def load_config(path):
     try:
-        data = json.loads(Path(path).read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, ValueError) as error:
+        text = Path(path).read_text(encoding='utf-8')
+    except (OSError, UnicodeError) as error:
         raise GateError('Cannot read the project config %s on the base branch: %s' % (path, error))
+    return parse_config(text, '%s on the base branch' % path)
+
+
+def parse_config(text, path):
+    """Return the checked config of the JSON text. path names the config in the error texts."""
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        raise GateError('Cannot read the project config %s: %s' % (path, error))
     if not isinstance(data, dict) or data.get('version') != 1:
         raise GateError('The project config %s must be a JSON object with "version": 1.' % path)
     unknown = sorted(set(data) - set(CONFIG_KEYS) - {'version'})
@@ -289,9 +298,39 @@ def load_config(path):
     for key in CONFIG_KEYS:
         value = data.get(key, [])
         if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
-            raise GateError('The key "%s" of the project config must be a list of path patterns.' % key)
+            raise GateError('The key "%s" of the project config %s must be a list of path patterns.' % (key, path))
         config[key] = value
     return config
+
+
+# The caller checks out the base SHA of the PR, and that SHA changes only when the PR syncs. Thus the gates also read the
+# config at the tip of the base branch and use the stricter of the two. A key in ADD_KEYS adds a control, so the gates use
+# the union of the two lists. A key in REMOVE_KEYS removes a control, so the gates use the paths that are on both lists.
+GATES_CONFIG = '.github/gates.json'
+ADD_KEYS = ('code', 'security_sources', 'boundaries', 'level1')
+REMOVE_KEYS = ('not_security', 'generated', 'docstring_only')
+CONFIG_CHECKS = ('classify', 'acceptance', 'security-review')
+
+
+def current_config(gh, config, pr):
+    """Return (config, lines). The config has the levels of the base SHA and of the tip of the base branch.
+    An old base SHA thus cannot drop a path that the current config adds to a list."""
+    branch = pr['base']['ref']
+    found = gh.content(gh.repo, GATES_CONFIG, branch)
+    where = '%s at the tip of the base branch %s' % (GATES_CONFIG, show(branch))
+    if found is None:
+        raise GateError('The gate cannot read %s.' % where)
+    try:
+        text = found[1].decode('utf-8')
+    except UnicodeError as error:
+        raise GateError('Cannot read the project config %s: %s' % (where, error))
+    tip = parse_config(text, where)
+    if tip == config:
+        return config, []
+    merged = {key: config[key] + [x for x in tip[key] if x not in config[key]] for key in ADD_KEYS}
+    merged.update({key: [x for x in config[key] if x in tip[key]] for key in REMOVE_KEYS})
+    return merged, ['The %s is not the same as the config at the base SHA of the PR. The gate uses the stricter value of each key. '
+                    'Sync the PR with the base branch to use only the current config.' % where]
 
 
 def match(path, patterns):
@@ -469,7 +508,7 @@ class GitHub:
     def content(self, repo, path, ref):
         """Return (blob SHA, bytes) of the file at the commit, or None if the file does not exist."""
         try:
-            data = self.call('GET', '/repos/%s/contents/%s?ref=%s' % (repo, urllib.parse.quote(path), ref))
+            data = self.call('GET', '/repos/%s/contents/%s?ref=%s' % (repo, urllib.parse.quote(path), urllib.parse.quote(ref, safe='')))
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return None
@@ -1649,10 +1688,11 @@ def request_kind(event):
 def run(check, gh, event, config, template=''):
     """Return (passed, lines, outputs). This function makes all of its network calls through gh."""
     if check == 'classify':
+        config, notes = current_config(gh, config, gh.pr())
         files, complete = gh.files()
         paths = [p for x in files for p in [x['path']] + ([x['previous']] if x['previous'] else [])]
         docs = complete and classify(config, paths)['docs_only']
-        return True, ['Docs-only change.' if docs else 'The project jobs run.'], {'docs_only': str(docs).lower(), 'code': str(not docs).lower()}
+        return True, notes + ['Docs-only change.' if docs else 'The project jobs run.'], {'docs_only': str(docs).lower(), 'code': str(not docs).lower()}
     outputs = {}
     label = (event.get('label') or {}).get('name')
     # Only an admin label makes a record. A label from another user has no record, so the gate removes it.
@@ -1672,6 +1712,9 @@ def run(check, gh, event, config, template=''):
             return True, ['The comment is not a Claude review request.'], {'kind': ''}
         passed, lines, outputs = claude_request(gh, pr, comments, gh.base_changed_at(), kind)
         return passed, lines, ({**outputs, 'kind': kind} if passed else outputs)
+    notes = []
+    if check in CONFIG_CHECKS:
+        config, notes = current_config(gh, config, pr)
     if check == 'acceptance':
         files, complete = gh.files()
         passed, lines, drop = acceptance(gh, config, pr, files, complete, template)
@@ -1686,7 +1729,7 @@ def run(check, gh, event, config, template=''):
             outputs = {'summary': summary}
     for name in drop:
         gh.remove_label(name)
-    return passed, lines, outputs
+    return passed, notes + lines, outputs
 
 
 def main(argv=None):

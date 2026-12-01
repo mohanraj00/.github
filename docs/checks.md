@@ -6,7 +6,7 @@ Release: v2026.11.0.
 
 The gates action runs one check for each `check:` input. `cross-review`, `security-review` and `acceptance` are required checks of each project. `classify` is a step of `ci-ok`. `claude-review` is the `gate` job of the [Claude review workflow](claude-review-workflow.md).
 
-The gates run from the base branch, so a PR cannot change its own gate. If the API gives an error, or a receipt has an unknown format, the check fails. It does not pass.
+The gates run from the base branch, so a PR cannot change its own gate. `classify`, `acceptance` and `security-review` read `.github/gates.json` at the base SHA of the PR and at the tip of the base branch. If the two are not the same, the check uses the stricter value of each key, and its log tells the author to sync the PR. If the API gives an error, or a receipt has an unknown format, the check fails. It does not pass.
 
 ## Workflow step
 
