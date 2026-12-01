@@ -178,8 +178,13 @@ def workflow_errors(text):
             if need not in first[1]:errors.append('must keep '+need.strip()+' in the review job')
         if permissions(jobs[1])!=POST_PERMISSIONS:errors.append('must give the post job exactly '+', '.join(POST_PERMISSIONS))
     if not re.search(r'^concurrency:\n  group: .*\n(?:    .*\n)*  cancel-in-progress: false\n',text,re.M):errors.append('must have a concurrency group with cancel-in-progress: false')
-    for need in ['claude -p --restricted ','--tools "Read,Grep,Glob"','--output-format json','--json-schema "$(python3 -B tools/claude_review.py schema)"','Read(//proc/**),Grep(//proc/**),Glob(//proc/**)']:
+    for need in ['claude -p --restricted ','--tools "Read,Grep,Glob"','--output-format json','--json-schema "$(cat "$RUNNER_TEMP/schema.json")"','Read(//proc/**),Grep(//proc/**),Glob(//proc/**)']:
         if need not in text:errors.append('must keep '+need)
+    # The step with the secret runs no repository code. A module next to tools/claude_review.py could read the secret.
+    step=re.search(r'^      - name: Run the review\n((?:        .*\n|\n)+)',text,re.M)
+    if not step or 'secrets.CLAUDE_CODE_OAUTH_TOKEN' not in step.group(1) or re.search(r'python|tools/',step.group(1)):
+        errors.append('must run no repository code in the Run the review step')
+    if text.count('secrets.')!=1:errors.append('must give the secret to one step only')
     # Each job has its own checkout, so one job cannot satisfy this check for the other job.
     for job in jobs:
         for need in ['ref: ${{ github.event.repository.default_branch }}','persist-credentials: false']:
