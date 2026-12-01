@@ -1,11 +1,17 @@
 """The caller templates and the workflows of this repository keep the hardening rules of the project standard."""
 from pathlib import Path
+import json
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CALLER = (ROOT / 'docs/gates-caller.yml').read_text()
 RERUN = (ROOT / 'docs/gates-rerun.yml').read_text()
+OWN_RERUN = (ROOT / '.github/workflows/gates-rerun.yml').read_text()
 CI_OK = (ROOT / 'docs/ci-ok.yml').read_text()
 WORKFLOWS = {p.relative_to(ROOT).as_posix(): p.read_text() for p in
              sorted((ROOT / '.github/workflows').glob('*.yml')) + sorted((ROOT / 'docs').glob('*.yml'))
@@ -106,6 +112,136 @@ class DependabotTest(unittest.TestCase):
         own = (ROOT / '.github/dependabot.yml').read_text()
         self.assertIn('interval: monthly', own)
         self.assertIn('    groups:\n      actions:\n        patterns: ["*"]', own)
+
+
+FAKE_GH = """#!/usr/bin/env python3
+import json, os, re, sys
+state = json.load(open(os.environ['FAKE_STATE']))
+args = sys.argv[1:]
+with open(os.environ['FAKE_LOG'], 'a') as log:
+    log.write(' '.join(args) + '\\n')
+if args[:2] == ['run', 'watch']:
+    sys.exit(state.get('watch_exit', {}).get(args[2], 0))
+path = [a for a in args[1:] if a.startswith('repos/')][0]
+if path in state.get('fail', []):
+    sys.exit(1)
+if '-X' in args:
+    sys.exit(0)
+for pattern, key in ((r'pulls\\?state=open', 'open'), (r'pulls/(\\d+)$', 'pulls'),
+                     (r'gates.yml/runs\\?head_sha=(\\w+)', 'runs'), (r'actions/runs/(\\d+)$', 'conclusion')):
+    found = re.search(pattern, path)
+    if found:
+        value = state[key] if key == 'open' else state[key].get(found.group(1), '')
+        print('\\n'.join(value) if key == 'open' else value)
+        break
+"""
+
+FAKE_TIMEOUT = """#!/bin/sh
+echo "timeout $1" >> "$FAKE_LOG"
+shift
+exec "$@"
+"""
+
+
+def step(text):
+    """Return the shell script of the rerun step."""
+    return textwrap.dedent(text.split('        run: |\n', 1)[1])
+
+
+class RerunDryRunTest(unittest.TestCase):
+    """Run the step of the rerun template with a fake gh (#68)."""
+
+    def run_step(self, state, pr='7'):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            for name, text in (('gh', FAKE_GH), ('timeout', FAKE_TIMEOUT)):
+                (folder / name).write_text(text)
+                (folder / name).chmod(0o755)
+            (folder / 'state.json').write_text(json.dumps(state))
+            (folder / 'step.sh').write_text(step(RERUN))
+            env = dict(os.environ, PATH='%s:%s' % (folder, os.environ['PATH']), REPO='o/r', PR=pr,
+                       GH_TOKEN='x', FAKE_STATE=str(folder / 'state.json'), FAKE_LOG=str(folder / 'log'))
+            done = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', str(folder / 'step.sh')],
+                                  env=env, capture_output=True, text=True, timeout=60)
+            log = (folder / 'log').read_text() if (folder / 'log').exists() else ''
+        return done, log
+
+    def state(self, status, conclusion='', **extra):
+        result = {'open': ['7'], 'pulls': {'7': 'abc'}, 'runs': {'abc': '11 %s' % status}, 'conclusion': {'11': conclusion}}
+        result.update(extra)
+        return result
+
+    def test_a_queued_run_is_skipped_with_no_wait(self):
+        done, log = self.run_step(self.state('queued'))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('Gate run 11 of PR 7 is queued.', done.stdout)
+        self.assertNotIn('run watch', log)
+        self.assertNotIn('timeout', log)
+        self.assertNotIn('-X POST', log)
+        self.assertNotIn('actions/runs/11', log)
+
+    def test_each_status_that_did_not_start_is_skipped(self):
+        for status in ('waiting', 'pending', 'requested'):
+            done, log = self.run_step(self.state(status))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn('run watch', log)
+            self.assertNotIn('-X POST', log)
+
+    def test_a_completed_failed_run_runs_again_with_no_wait(self):
+        done, log = self.run_step(self.state('completed', 'failure'))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', log)
+        self.assertNotIn('run watch', log)
+
+    def test_a_run_in_progress_gets_a_short_wait_then_runs_again(self):
+        done, log = self.run_step(self.state('in_progress', 'failure'))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('timeout 180\nrun watch 11 -R o/r --interval 15', log)
+        self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', log)
+
+    def test_a_run_still_in_progress_after_the_wait_is_left(self):
+        done, log = self.run_step(self.state('in_progress', '', watch_exit={'11': 124}))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('Gate run 11 of PR 7 is still in progress.', done.stdout)
+        self.assertNotIn('-X POST', log)
+
+    def test_a_passed_run_does_not_run_again(self):
+        done, log = self.run_step(self.state('completed', 'success'))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('has no failed job (success)', done.stdout)
+        self.assertNotIn('-X POST', log)
+
+    def test_a_head_with_no_gate_run(self):
+        state = self.state('queued'); state['runs'] = {}
+        done, log = self.run_step(state)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('No gate run for PR 7 at head abc.', done.stdout)
+        self.assertNotIn('-X POST', log)
+
+    def test_with_no_pr_each_open_pr_is_checked(self):
+        state = {'open': ['7', '8'], 'pulls': {'7': 'abc', '8': 'def'}, 'runs': {'abc': '11 queued', 'def': '12 completed'},
+                 'conclusion': {'12': 'failure'}}
+        done, log = self.run_step(state, pr='')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('-X POST repos/o/r/actions/runs/12/rerun-failed-jobs', log)
+        self.assertNotIn('runs/11/rerun', log)
+
+    def test_an_api_error_fails_the_job(self):
+        state = self.state('queued', fail=['repos/o/r/actions/workflows/gates.yml/runs?head_sha=abc&event=pull_request_target&per_page=1'])
+        done, log = self.run_step(state)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn('-X POST', log)
+
+    def test_this_repository_uses_the_same_step(self):
+        self.assertEqual(step(OWN_RERUN), step(RERUN))
+
+    def test_one_job_for_each_pr(self):
+        for text in (RERUN, OWN_RERUN):
+            job = jobs(text)['rerun']
+            self.assertIn("concurrency:\n      group: gates-rerun-${{ github.event.issue.number || 'open-prs' }}\n"
+                          "      cancel-in-progress: true\n", job)
+            self.assertIn('timeout-minutes: 10', job)
+            self.assertNotIn('gh run watch "$run"', step(text).replace('timeout "$wait" gh run watch "$run"', ''))
 
 
 if __name__ == '__main__':

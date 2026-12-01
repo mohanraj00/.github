@@ -6,11 +6,13 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 
 - The Claude count comes from the `findings` field of the structured output of the CLI, not from a count line in the review text. A count line that a diff can supply no longer makes a count (#59).
 - `classify`, `acceptance` and `security-review` also read `.github/gates.json` at the tip of the base branch. A PR with an old base no longer keeps the old levels (#62).
+- `gates-rerun` does not wait for a gate run that has not started, because that run reads the new result when it starts. It waits at most 180 seconds for a run in progress, and one job runs for each PR. Before, a job could hold a runner for 10 minutes while the gate run waited for a runner (#68).
 
 Added repin steps:
 
 1. Copy `gates/claude_review.py` of the new SHA to `tools/claude_review.py`.
 2. Copy `docs/claude-review.yml` of the new SHA to `.github/workflows/claude-review.yml`, and keep only the project values. The `Run the review` step now gives `--json-schema` to the CLI. A new `tools/claude_review.py` with the old workflow gives `NO VALID CLAUDE REVIEW` for each review.
+3. Copy `docs/gates-rerun.yml` of the new SHA to `.github/workflows/gates-rerun.yml`. The file has no pin, so this step is also correct without a repin.
 
 ## v2026.11.0 (2026-11-27)
 

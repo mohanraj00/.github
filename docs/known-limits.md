@@ -76,6 +76,16 @@ Until the fix, do this step in each repin of a project that has the Claude revie
 1. Copy `docs/claude-review.yml` of the new SHA to `.github/workflows/claude-review.yml`.
 2. Keep only the project values, for example the SHA of the gates action.
 
+## Gate run still in progress after the wait (#68)
+
+`gates-rerun` waits at most 180 seconds for a gate run in progress. GitHub runs the failed jobs of a run again only after the run completes. Thus a gate job can complete with a failure before the review result arrives, while another job of the same run waits for a runner for more than 180 seconds. Then the failed job keeps its result, and the log of `gates-rerun` says `still in progress`. When the gate run completes, run its failed jobs again:
+
+```bash
+gh run rerun <run-id> --failed
+```
+
+The next review result or label change of the PR also starts the gates again.
+
 ## Levels of an old PR base (#62, P2)
 
 The caller template [gates-caller.yml](gates-caller.yml) checks out the base SHA of the PR, and that SHA changes only when the PR syncs. Release v2026.11.0 and earlier read `.github/gates.json` only at that commit. Thus a PR with an old base kept the old levels. Main fixed this in #62: `classify`, `acceptance` and `security-review` also read `gates.json` at the tip of the base branch. They use the union of `code`, `security_sources`, `boundaries` and `level1`, and the paths that are on both lists of `not_security`, `generated` and `docstring_only`. A project keeps the limit until it repins to a release after v2026.11.0.

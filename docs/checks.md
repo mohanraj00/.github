@@ -125,3 +125,5 @@ gh run rerun <run-id> --failed
 ```
 
 The `gates-rerun` workflow runs the failed gate jobs again when a Codex result arrives or a Claude review run completes.
+
+If the gate run has not started, `gates-rerun` does not wait for it, because the run reads the new result when it starts. If the gate run is in progress, `gates-rerun` waits at most 180 seconds for it. A newer event of the same PR stops the older `gates-rerun` job.
