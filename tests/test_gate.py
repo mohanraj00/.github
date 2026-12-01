@@ -68,7 +68,7 @@ class Fake:
     def __init__(self, files=('README.md',), labels=(), head=HEAD, ref='claude/7-sample', fork=False, body=FILLED,
                  comments=(), issues=None, order=None, threads=0, compare=None, base_changed='', complete=True,
                  admins=('mohanraj00',), actors=None, objects=None, labeled=None, now='2026-11-07T13:00:00Z', unlabeled=None,
-                 runs=None, reviews=(), merge_base=BASE, contents=None, on_main=(), author='mohanraj00'):
+                 runs=None, reviews=(), merge_base=BASE, contents=None, on_main=(), author='mohanraj00', tip_config=None):
         self.repo, self.number = REPO, 7
         self.labeled = {x: ('mohanraj00', '2026-11-07T09:00:00Z') for x in labels} | (labeled or {})
         self.clock = gate.stamp(now)
@@ -78,6 +78,8 @@ class Fake:
                       'head': {'sha': head, 'ref': ref, 'repo': {'full_name': 'someone/project' if fork else REPO}},
                       'base': {'ref': 'main', 'sha': TIP, 'repo': {'default_branch': 'main'}}, 'merge_commit_sha': MERGE}
         self.contents = contents or {}
+        # The config at the tip of the base branch. None is the config of the check, or CONFIG for gate.main.
+        self.tip_config = tip_config
         self.mains = set(on_main)
         self.tree = {}
         self.modes = {}
@@ -154,6 +156,8 @@ class Fake:
         return self.current_base
 
     def content(self, repo, path, ref):
+        if (repo, path, ref) == (REPO, gate.GATES_CONFIG, 'main') and (repo, path, ref) not in self.contents:
+            return 'tip', json.dumps(dict(self.tip_config or CONFIG, version=1)).encode()
         # The test merge has the files of the head in these tests.
         data = self.contents.get((repo, path, HEAD if ref == MERGE else ref))
         if isinstance(data, Exception):
@@ -202,6 +206,8 @@ def event(action='opened', label=None, head=HEAD, sender='mohanraj00'):
 
 
 def check(name, fake, ev=None, config=CONFIG):
+    if fake.tip_config is None:
+        fake.tip_config = config
     passed, lines, outputs = gate.run(name, fake, ev or event(), config, TEMPLATE)
     return passed, '\n'.join(lines), outputs
 
@@ -237,6 +243,81 @@ class ConfigTest(unittest.TestCase):
     def test_the_config_of_this_repository_is_valid(self):
         config = gate.load_config(ROOT / '.github/gates.json')
         self.assertEqual(gate.classify(config, ['gates/gate.py'])['level1'], ['gates/gate.py'])
+
+
+class BaseTipConfigTest(unittest.TestCase):
+    """#62: the base SHA of a PR changes only when the PR syncs. The gates also read the config at the tip of the base branch."""
+    # The config at the tip adds CHANGELOG.md to level1 and docs/* to boundaries, after the PR was opened.
+    TIP = CONFIG | {'level1': CONFIG['level1'] + ['CHANGELOG.md'], 'boundaries': CONFIG['boundaries'] + ['docs/*']}
+
+    def test_each_key_is_an_add_key_or_a_remove_key(self):
+        self.assertEqual(sorted(gate.ADD_KEYS + gate.REMOVE_KEYS), sorted(gate.CONFIG_KEYS))
+
+    def test_an_old_base_gets_the_level1_paths_of_the_tip(self):
+        passed, message, _ = check('acceptance', Fake(files=['CHANGELOG.md'], tip_config=self.TIP))
+        self.assertFalse(passed)
+        self.assertIn('The owner merges this PR with the admin bypass', message)
+        self.assertIn('Sync the PR with the base branch', message)
+        self.assertNotIn('Level 0', message)
+        # The same PR with the same config at the tip passes as level 0.
+        passed, message, _ = check('acceptance', Fake(files=['CHANGELOG.md']))
+        self.assertTrue(passed, message)
+        self.assertNotIn('Sync the PR', message)
+
+    def test_an_old_base_gets_the_boundaries_of_the_tip(self):
+        passed, message, outputs = check('security-review', Fake(files=['docs/guide.md'], tip_config=self.TIP))
+        self.assertFalse(passed)
+        self.assertIn('docs/guide.md (project boundary)', outputs['summary'])
+        self.assertIn('Sync the PR with the base branch', message)
+        self.assertTrue(check('security-review', Fake(files=['docs/guide.md']))[0])
+
+    def test_classify_uses_the_code_paths_of_the_tip(self):
+        tip = CONFIG | {'code': CONFIG['code'] + ['docs/*']}
+        self.assertEqual(check('classify', Fake(files=['docs/guide.md']))[2]['docs_only'], 'true')
+        self.assertEqual(check('classify', Fake(files=['docs/guide.md'], tip_config=tip))[2]['docs_only'], 'false')
+
+    def test_a_path_that_the_tip_removes_keeps_its_level(self):
+        # The stricter value: an old base keeps a level 1 path that the tip removed, until the PR syncs.
+        tip = CONFIG | {'level1': ['tools/*']}
+        passed, message, _ = check('acceptance', Fake(files=['SPEC.md'], tip_config=tip))
+        self.assertFalse(passed)
+        self.assertIn('Sync the PR with the base branch', message)
+
+    def test_a_remove_key_uses_the_paths_on_both_lists(self):
+        base = CONFIG | {'not_security': ['*/test_*.py', 'src/gen_*.py'], 'generated': ['gen/*', 'out/*'], 'docstring_only': ['src/*']}
+        tip = CONFIG | {'not_security': ['*/test_*.py', 'other/*'], 'generated': ['gen/*'], 'docstring_only': []}
+        found = gate.current_config(Fake(tip_config=tip), base, {'base': {'ref': 'main'}})
+        self.assertEqual(found[0]['not_security'], ['*/test_*.py'])
+        self.assertEqual(found[0]['generated'], ['gen/*'])
+        self.assertEqual(found[0]['docstring_only'], [])
+        self.assertEqual(len(found[1]), 1)
+        self.assertEqual(gate.current_config(Fake(tip_config=base), base, {'base': {'ref': 'main'}}), (base, []))
+
+    def test_the_gate_reads_the_tip_of_the_current_base_branch(self):
+        fake = Fake(files=['CHANGELOG.md'], contents={(REPO, gate.GATES_CONFIG, 'release/v1'): json.dumps(dict(self.TIP, version=1)).encode()})
+        fake.state['base']['ref'] = 'release/v1'
+        self.assertFalse(check('acceptance', fake)[0])
+
+    def test_a_tip_config_that_is_missing_or_not_valid_fails_closed(self):
+        for data in (None, b'{broken', b'\xff', json.dumps({'version': 1, 'level1': 'SPEC.md'}).encode()):
+            with self.subTest(data=data):
+                fake = Fake(contents={(REPO, gate.GATES_CONFIG, 'release/v1'): data})
+                fake.state['base']['ref'] = 'release/v1'
+                for name in gate.CONFIG_CHECKS:
+                    with self.assertRaises(gate.GateError) as caught:
+                        check(name, fake)
+                    self.assertIn('at the tip of the base branch release/v1', str(caught.exception))
+
+    def test_cross_review_does_not_read_the_config(self):
+        fake = Fake(contents={(REPO, gate.GATES_CONFIG, 'release/v1'): None})
+        fake.state['base']['ref'] = 'release/v1'
+        self.assertNotIn('tip of the base branch', check('cross-review', fake)[1])
+
+    def test_the_content_call_quotes_the_branch(self):
+        api = gate.GitHub(REPO, 7, 't')
+        with mock.patch.object(api, 'call', return_value={'type': 'file', 'encoding': 'base64', 'sha': 'x', 'content': ''}) as call:
+            api.content(REPO, gate.GATES_CONFIG, 'a&b/c#d')
+        call.assert_called_once_with('GET', '/repos/owner/project/contents/.github/gates.json?ref=a%26b%2Fc%23d')
 
 
 class ClassifyTest(unittest.TestCase):
