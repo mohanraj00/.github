@@ -238,11 +238,25 @@ class RerunDryRunTest(unittest.TestCase):
     def test_one_job_for_each_pr(self):
         for text in (RERUN, OWN_RERUN):
             job = jobs(text)['rerun']
-            self.assertIn("concurrency:\n      group: gates-rerun-${{ github.event.issue.number || 'open-prs' }}\n"
-                          "      cancel-in-progress: true\n", job)
             self.assertIn('timeout-minutes: 10', job)
+            self.assertIn('      cancel-in-progress: true\n', job)
             self.assertNotIn('gh run watch "$run"', step(text).replace('timeout "$wait" gh run watch "$run"', ''))
 
+    def condition_and_group(self, text):
+        job = jobs(text)['rerun']
+        condition = ' '.join(job.split('if: >-\n', 1)[1].split('\n    runs-on:', 1)[0].split())
+        group = ' '.join(job.split('      group: >-\n', 1)[1].split('\n      cancel-in-progress:', 1)[0].split())
+        return condition, group
+
+    def test_an_event_that_the_condition_skips_cannot_stop_a_job(self):
+        # A skipped event must not share a group with a job that runs. The group repeats each branch of the condition.
+        condition, group = self.condition_and_group(RERUN)
+        comment, claude = condition[1:-1].split(') || (')
+        self.assertEqual(group, "gates-rerun-${{ ((%s) && format('pr-{0}', github.event.issue.number)) || "
+                                "((%s) && 'open-prs') || format('skip-{0}', github.run_id) }}" % (comment, claude))
+        condition, group = self.condition_and_group(OWN_RERUN)
+        self.assertEqual(group, "gates-rerun-${{ (%s && format('pr-{0}', github.event.issue.number)) || "
+                                "format('skip-{0}', github.run_id) }}" % condition)
 
 if __name__ == '__main__':
     unittest.main()

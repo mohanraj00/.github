@@ -16,9 +16,15 @@ jobs:
       (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' || github.event.comment.user.login == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # One job for each PR. A new event stops the older job of the same PR, so jobs do not pile up on the runners.
+    # One job for each PR. A newer job of the same PR stops the older job, so jobs do not pile up on the runners.
+    # The newer job reads the gate run again, so it does the work of the older job. The group repeats the if condition:
+    # an event that the condition skips gets its own group, so it cannot stop a job.
     concurrency:
-      group: gates-rerun-${{ github.event.issue.number || 'open-prs' }}
+      group: >-
+        gates-rerun-${{
+        (github.event.issue.pull_request &&
+        (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' || github.event.comment.user.login == 'github-actions[bot]') && format('pr-{0}', github.event.issue.number)) ||
+        format('skip-{0}', github.run_id) }}
       cancel-in-progress: true
     permissions:
       actions: write
