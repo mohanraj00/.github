@@ -5,6 +5,7 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 ## Unreleased
 
 - The Claude count comes from the `findings` field of the structured output of the CLI, not from a count line in the review text. A count line that a diff can supply no longer makes a count (#59).
+- `classify`, `acceptance` and `security-review` also read `.github/gates.json` at the tip of the base branch. A PR with an old base no longer keeps the old levels (#62).
 
 Added repin steps:
 
