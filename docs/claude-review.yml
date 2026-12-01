@@ -117,7 +117,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           DISABLE_AUTOUPDATER: '1'
         run: |
-          claude -p --restricted --tools "Read,Grep,Glob" --disallowed-tools "Read(//proc/**),Grep(//proc/**),Glob(//proc/**)" --add-dir "$RUNNER_TEMP/input" --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 40 --output-format json < "$RUNNER_TEMP/prompt.txt" > "$RUNNER_TEMP/result.json"
+          claude -p --restricted --tools "Read,Grep,Glob" --disallowed-tools "Read(//proc/**),Grep(//proc/**),Glob(//proc/**)" --add-dir "$RUNNER_TEMP/input" --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 40 --output-format json --json-schema "$(python3 -B tools/claude_review.py schema)" < "$RUNNER_TEMP/prompt.txt" > "$RUNNER_TEMP/result.json"
       - name: Check the result
         run: python3 -B tools/claude_review.py check "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/output/review.txt"
       - name: Keep the review text, the head and the base

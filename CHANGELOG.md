@@ -2,6 +2,15 @@
 
 Each release is a tag on `main`. A project repins to the commit of the tag. See [Repin to a release](docs/repin.md).
 
+## Unreleased
+
+- The Claude count comes from the `findings` field of the structured output of the CLI, not from a count line in the review text. A count line that a diff can supply no longer makes a count (#59).
+
+Added repin steps:
+
+1. Copy `gates/claude_review.py` of the new SHA to `tools/claude_review.py`.
+2. Copy `docs/claude-review.yml` of the new SHA to `.github/workflows/claude-review.yml`, and keep only the project values. The `Run the review` step now gives `--json-schema` to the CLI. A new `tools/claude_review.py` with the old workflow gives `NO VALID CLAUDE REVIEW` for each review.
+
 ## v2026.11.0 (2026-11-27)
 
 Commit: `05c2fba15c81b4d3a35ebad71cb5b14dbda050d3`.
