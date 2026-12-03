@@ -19,9 +19,42 @@ Use two PRs. The gates read `.github/gates.json` from the base branch, so the co
 7. Remove the old gate workflows and tools of the project, for example `tools/cross_review.py`, `pr-policy.yml` and `tools/pr_policy.py`. The gates also read the approval records of `pr_policy.py`.
 8. Copy [`dependabot.yml`](dependabot.yml) to `.github/dependabot.yml`. Do not change it.
 9. Merge the adoption PR. Only `ci-ok` runs on it, because `pull_request_target` uses the workflow of the base branch.
-10. After the merge, in the main ruleset, require the 4 checks. Do not require them before the merge, because the 3 gate checks cannot pass on the adoption PR.
+10. The owner adds a repository Actions policy that permits `pull_request_target` for the gate workflow only. Add it before the next PR. See [Event policy](#event-policy).
+11. After the merge, in the main ruleset, require the 4 checks. Do not require them before the merge, because the 3 gate checks cannot pass on the adoption PR.
 
 For the local agy review, the project copies nothing. See [Local agy review](agy-review.md).
+
+## Event policy
+
+GitHub blocks the `pull_request_target` event in a public repository that has no Actions event policy. The gate workflow uses this event. If the policy is missing, each gate run ends with `startup_failure`, and the 3 gate checks do not run.
+
+The owner adds one policy to each repository. The policy applies only to `.github/workflows/gates.yml`, and it permits only `pull_request_target`. The other workflows keep the default rules. Use a token that can change the settings of the repository. Replace `OWNER/REPO` with the repository.
+
+```bash
+gh api -X POST repos/OWNER/REPO/actions/policies \
+  -H "X-GitHub-Api-Version: 2026-03-10" \
+  --input - <<'EOF'
+{
+  "name": "Allow gates pull_request_target",
+  "target": "actions",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {"include": [".github/workflows/gates.yml"], "exclude": []}
+  },
+  "rules": [
+    {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request_target"]}}
+  ]
+}
+EOF
+```
+
+This command shows the policies of the repository. The result must show the policy with `"enforcement": "active"`.
+
+```bash
+gh api -H "X-GitHub-Api-Version: 2026-03-10" repos/OWNER/REPO/actions/policies
+```
+
+A rerun cannot start a run again that ended with `startup_failure`. After the policy is active, make a new event on each open PR. For example, close and reopen the PR, or push a new commit.
 
 ## Example
 
