@@ -4,6 +4,8 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 
 ## v2026.12.0 (2026-12-06)
 
+Commit: `dbbd1d360cf70ee161b98875034e74327ae1b093`.
+
 - The Claude count comes from the `findings` field of the structured output of the CLI, not from a count line in the review text. A count line that a diff can supply no longer makes a count (#59).
 - `classify`, `acceptance` and `security-review` also read `.github/gates.json` at the tip of the base branch. A PR with an old base no longer keeps the old levels (#62).
 - `gates-rerun` does not wait for a gate run that has not started, because that run reads the new result when it starts. It waits at most 180 seconds for a run in progress, and one job runs for each PR. Before, a job could hold a runner for 10 minutes while the gate run waited for a runner (#68).
