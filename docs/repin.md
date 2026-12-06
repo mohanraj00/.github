@@ -1,6 +1,6 @@
 # Repin to a release
 
-Release: v2026.11.0.
+Release: v2026.12.0.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ Each pin of the gates action in each workflow of the project uses the same SHA.
 1. Get the full commit SHA of the release tag. Use the SHA, not the tag.
 2. In `.github/workflows/gates.yml`, change the SHA of the gates action to this SHA.
 3. In the `check: classify` step of `.github/workflows/ci.yml`, change the SHA of the gates action to the same SHA. This step selects the project jobs. If it keeps the old SHA, it uses the old path lists.
-4. If the project has the Claude review workflow, change the SHA of the gates action in `.github/workflows/claude-review.yml` to the same SHA. Then copy `gates/claude_review.py` of that SHA to `tools/claude_review.py`.
+4. If the project has the Claude review workflow, copy `docs/claude-review.yml` of that SHA to `.github/workflows/claude-review.yml`, and keep only the project values. Then change the SHA of the gates action in that file to the same SHA. Then copy `gates/claude_review.py` of that SHA to `tools/claude_review.py`.
 5. Do the added steps of the release in [CHANGELOG.md](../CHANGELOG.md).
 6. Open the PR. It is level 1, because it changes `.github/`. The owner merges it.
 
@@ -24,13 +24,14 @@ These commands repin a project to v2026.11.0. Run them from the root of the proj
 ```bash
 SHA=$(git ls-remote https://github.com/mohanraj00/.github.git 'refs/tags/v2026.11.0^{}' | cut -f1)
 echo "$SHA"
+curl -fsSL "https://raw.githubusercontent.com/mohanraj00/.github/$SHA/docs/claude-review.yml" -o .github/workflows/claude-review.yml
 sed -i.bak "s|mohanraj00/.github/gates@[0-9a-f]\{40\}|mohanraj00/.github/gates@$SHA|" .github/workflows/gates.yml .github/workflows/ci.yml .github/workflows/claude-review.yml
 rm .github/workflows/*.bak
 curl -fsSL "https://raw.githubusercontent.com/mohanraj00/.github/$SHA/gates/claude_review.py" -o tools/claude_review.py
 grep -rn "mohanraj00/.github/gates@" .github/workflows
 ```
 
-The tag is an annotated tag, so the `^{}` form gives the commit. If the project does not use the Claude review, remove `claude-review.yml` from the `sed` command and do not run `curl`.
+The tag is an annotated tag, so the `^{}` form gives the commit. After the commands, compare `.github/workflows/claude-review.yml` with the old file (`git diff`), and put back only the project values. If the project does not use the Claude review, remove `claude-review.yml` from the `sed` command and do not run the two `curl` commands.
 
 ## Result
 
