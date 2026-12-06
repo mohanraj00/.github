@@ -1,6 +1,6 @@
 # Known limits
 
-Release: v2026.11.0.
+Release: v2026.12.0.
 
 This page holds each known limit of the gates. A finding that the stop rule of the [standard](STANDARD.md#reviews) does not fix also goes here, with its reason. The threat model of the standard excludes an actor with write access.
 
@@ -21,7 +21,7 @@ The check reads the text in NFKC form with no format characters. Thus a full-wid
 
 ## Count line that a diff can supply (#59, P2)
 
-Release v2026.11.0 and earlier read the count from the first count line of the text, and prose could come before it. Thus a model could repeat a count line from the diff of a fork PR. Main fixed this in #59: the count comes only from the structured output. A project keeps the limit until it repins to a release after v2026.11.0.
+Release v2026.11.0 and earlier read the count from the first count line of the text, and prose could come before it. Thus a model could repeat a count line from the diff of a fork PR. Release v2026.12.0 fixes this (#59): the count comes only from the structured output. A project keeps the limit until it repins to v2026.12.0 or a later release.
 
 ## Base change during a Claude review (#16)
 
@@ -69,12 +69,7 @@ If the agy login is not in the token file, for example in the macOS keychain, `g
 
 ## Repin keeps the old Claude workflow (#60)
 
-The steps in [repin.md](repin.md) do not copy `docs/claude-review.yml`. Thus a project that repins keeps its old Claude workflow. The old workflow compares the full comment body, so a request with a `Head:` line starts no review. Issue #60 tracks the added repin step.
-
-Until the fix, do this step in each repin of a project that has the Claude review workflow:
-
-1. Copy `docs/claude-review.yml` of the new SHA to `.github/workflows/claude-review.yml`.
-2. Keep only the project values, for example the SHA of the gates action.
+Release v2026.11.0 and earlier had no step in [repin.md](repin.md) to copy `docs/claude-review.yml`. Thus a project that repinned kept its old Claude workflow. The old workflow compares the full comment body, so a request with a `Head:` line starts no review. Release v2026.12.0 adds the copy step to step 4 of [repin.md](repin.md) (#60). A project keeps the limit until it repins with this step.
 
 ## Gate run still in progress after the wait (#68)
 
@@ -88,6 +83,6 @@ The next review result or label change of the PR also starts the gates again.
 
 ## Levels of an old PR base (#62, P2)
 
-The caller template [gates-caller.yml](gates-caller.yml) checks out the base SHA of the PR, and that SHA changes only when the PR syncs. Release v2026.11.0 and earlier read `.github/gates.json` only at that commit. Thus a PR with an old base kept the old levels. Main fixed this in #62: `classify`, `acceptance` and `security-review` also read `gates.json` at the tip of the base branch. They use the union of `code`, `security_sources`, `boundaries` and `level1`, and the paths that are on both lists of `not_security`, `generated` and `docstring_only`. A project keeps the limit until it repins to a release after v2026.11.0.
+The caller template [gates-caller.yml](gates-caller.yml) checks out the base SHA of the PR, and that SHA changes only when the PR syncs. Release v2026.11.0 and earlier read `.github/gates.json` only at that commit. Thus a PR with an old base kept the old levels. Release v2026.12.0 fixes this (#62): `classify`, `acceptance` and `security-review` also read `gates.json` at the tip of the base branch. They use the union of `code`, `security_sources`, `boundaries` and `level1`, and the paths that are on both lists of `not_security`, `generated` and `docstring_only`. A project keeps the limit until it repins to v2026.12.0 or a later release.
 
 The result of a check can change when the base branch moves, also with no change to the PR. If the config at the tip changes after a gate run, the check result stays the same until the gates run again. The gates run again at each push, edit (also a base change) and label change of the PR. Issue #66 tracks this limit. Until the fix, after a `gates.json` change merges, run the gate jobs again on each open PR.

@@ -1,6 +1,6 @@
 # Gate checks
 
-Release: v2026.11.0.
+Release: v2026.12.0.
 
 ## Purpose
 
