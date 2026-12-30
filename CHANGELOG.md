@@ -2,13 +2,19 @@
 
 Each release is a tag on `main`. A project repins to the commit of the tag. See [Repin to a release](docs/repin.md).
 
-## Unreleased
+## v2027.01.0
 
 - `docs/STANDARD.md` has the section "Conformance", with three adoption steps. A change of only a specification starts the conformance jobs, and the check of a generated set finds a file that Git does not track. A requirement map gives a test or an exception for each requirement (#77).
+- `security-review` also reads the status of the Codex security review in the summary comment. A clean receipt no longer passes if the review did not complete, or if a review of the current head has findings or is in progress. The gate waits at most 60 seconds for the final status (#74).
+- `gates-rerun` skips a canceled gate run. Before, it could select a canceled run that started in the same second as a failed run, and the check then stayed red after a clean review (#79).
+- The local agy review runs if the base has no `CONSTITUTION.md` or no `AGENTS.md`, and it names the missing file (#58).
+- `docs/STANDARD.md` no longer has the groundgate exception for the check `outside-pr-paths` (#56).
 
 Added repin steps:
 
-1. Read the section "Conformance" of `docs/STANDARD.md`. The standard is now Version 8. The copy of the text starts no step. Each project does the steps with its adoption issue. See [Adopt the conformance rules](docs/conformance.md).
+1. Copy `docs/gates-rerun.yml` of the new SHA to `.github/workflows/gates-rerun.yml`. The file has no pin, so this step is also correct without a repin.
+2. Copy `docs/STANDARD.md` of the new SHA to `docs/STANDARD.md`.
+3. Read the section "Conformance" of `docs/STANDARD.md`. The standard is now Version 8. The copy of the text starts no step. Each project does the steps with its adoption issue. See [Adopt the conformance rules](docs/conformance.md).
 
 ## v2026.12.0 (2026-12-06)
 
