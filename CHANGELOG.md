@@ -5,6 +5,15 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 ## Unreleased
 
 - `classify` does not start the project jobs for an edit of only `CONSTITUTION.md` or `docs/STANDARD.md`. The two files keep their security review and their level 1. A project whose suite reads one of them adds it to `code` (#85).
+- A gate that failed before the review result came runs again when its gate run ends, also if the run was in the queue. The end of a failed gate run now starts `gates-rerun` (#84).
+- The requirement map has a third form, `duty`, for a part of a requirement that another party must do. An entry can have more than one form. The check of each present map still passes (#88).
+
+Added repin steps:
+
+1. Copy `docs/gates-rerun.yml` of the new SHA to `.github/workflows/gates-rerun.yml`.
+2. Copy `docs/STANDARD.md` of the new SHA to `docs/STANDARD.md`. The standard is now Version 9.
+3. Compare `docs/REVIEW.md` of the project with the text about the count in `docs/claude-review-workflow.md`.
+4. If the project has a requirement map, change each exception for a duty of another party to the form `duty`. This can be a separate PR.
 
 ## v2026.12.1 (2026-12-30)
 

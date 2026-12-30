@@ -54,21 +54,28 @@ A project does the steps in their order, and its adoption issue records each com
 2. The file `tests/requirements.json` MUST have an entry for each of these requirements:
    - a requirement that no case of the set cites;
    - a requirement that its cases cannot show in full. Examples are a rule about two calls, their order, the time, the environment or a duty of the host.
-3. An entry has one of two forms. It replaces the citations of the cases for that requirement.
+3. An entry has one or more of three forms. It replaces the citations of the cases for that requirement.
    - `tests` and `fault`: each test has a `tier` and a `test`, which is the ID of a test or a case. `fault` names one wrong behavior and the assertion that then fails.
-   - `reason` and `issue`: an exception. Two or more exceptions can use one issue.
+   - `reason` and `issue`: an exception. The project has open work for it, and `issue` names this work. Two or more exceptions can use one issue. The adoption issue is not sufficient.
+   - `duty`: a part of the requirement that another party must do. `party` names the party. `text` is the exact sentence of the requirement that gives the duty. `reason` tells why the project cannot observe it. A duty has no issue.
+
+   Do not use `duty` for a rule that the project itself must obey. If the requirement also has such a rule, the entry MUST also have `tests` and `fault`, or `reason` and `issue`, for it.
 4. The project check MUST read the IDs from the specification, not from the map. It MUST fail for:
    - a requirement with no citation and no entry;
    - an ID that the specification does not define;
-   - an entry with a missing member;
-   - a test that does not exist.
-5. The check MUST print the number of requirements, of those that only a case cites, of those with a test entry, and of exceptions.
+   - an entry with a missing or an empty member;
+   - a test that does not exist;
+   - a `duty` whose `text` is not in that requirement. Compare the texts with each group of white space as one space;
+   - a `duty` whose `text` is the complete requirement, if the requirement has more than one MUST or SHOULD.
+5. The check MUST print the number of requirements, of those that only a case cites, of those with a test entry, of exceptions, and of duties. An entry with two forms counts in both. The check also prints the number of entries with only a `duty`.
 6. Tests MUST show that the check fails for each fault of rule 4, and that a wrong expected result fails its case. If the set has digests, a test also changes an input file.
 7. `make check-conformance` MUST run this check and the local conformance tests. `make check` MUST include it one time. A project without a Makefile documents one command.
 
-The check proves that each requirement has a test or an exception, and that the test exists. It does not prove that the test observes the requirement. A citation does not prove this either.
+The check proves that each requirement has a test, an exception or a duty, and that the test exists. It does not prove that the test observes the requirement. A citation does not prove this either.
 
 A reader uses `fault` for that. Read the fault, then find the assertion in the test. If the assertion cannot fail for the fault, the entry is wrong. If this is not clear, put the fault in the code and run the test. It must fail. The code reviewer MUST do this comparison for each new or changed entry.
+
+For each new or changed `duty`, the code reviewer MUST also read the full requirement. If a part of it is a rule for the project and the entry has no form for that part, the entry is wrong. The check cannot find this.
 
 ### Step 3: better tests
 
@@ -81,9 +88,11 @@ A reader uses `fault` for that. Read the fault, then find the assertion in the t
 
 ### Example
 
-A library desk has four requirements. The vectors `expired-card` and `current-card` cite CARD-1 (refuse an expired card) and CARD-2 (accept a current card). These two need no entry.
+A library desk has five requirements. The vectors `expired-card` and `current-card` cite CARD-1 (refuse an expired card) and CARD-2 (accept a current card). These two need no entry.
 
 CARD-3 says that the desk keeps no data between two requests. The runner starts a new process for each vector, so no vector can show this. CARD-4 says that the desk keeps its records after a power failure.
+
+CARD-5 says: "The desk prints the date of return. The library MUST tell each member how to renew a loan." The first sentence is a rule for the desk. The second is a duty of the library.
 
 ```json
 {
@@ -96,12 +105,21 @@ CARD-3 says that the desk keeps no data between two requests. The runner starts 
     "CARD-4": {
       "reason": "No test tier can stop the power of the desk.",
       "issue": "#42"
+    },
+    "CARD-5": {
+      "tests": [{"tier": "unit", "test": "tests/test_desk.py::test_return_date"}],
+      "fault": "The desk prints the date of the loan. The comparison with the date of return fails.",
+      "duty": {
+        "party": "library",
+        "text": "The library MUST tell each member how to renew a loan.",
+        "reason": "The desk does not see what the library tells a member."
+      }
     }
   }
 }
 ```
 
-The test sends request A, request B and request A again in one process. The report is: 4 requirements, 2 cited, 1 with a test entry, 1 exception.
+The test sends request A, request B and request A again in one process. The report is: 5 requirements, 2 cited, 2 with a test entry, 1 exception, 1 duty, 0 with only a duty.
 
 ## Threat model
 

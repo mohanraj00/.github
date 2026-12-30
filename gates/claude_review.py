@@ -36,7 +36,8 @@ PROMPTS={
 FAILED='NO VALID CLAUDE REVIEW'
 # The comment when the gate job stops a request. It has no head, so it does not stop an older review of a head as FAILED does.
 STOPPED='The Claude review did not start.'
-# The gates accept only this marker, from the workflow bot. findings is unknown if the structured count is not valid or the text does not agree with it.
+# The gates accept only this marker, from the workflow bot. findings is unknown if the model did not read all of the diff, or if the text
+# does not agree with the count. If the structured output is not valid, the review job fails and the comment has no marker.
 # base is the merge base of the base branch and the head. The diff of the review starts at this commit, and the gates accept
 # the marker only if it is the current merge base. The gates do not accept a v1 marker, because it has no base.
 # run is the ID of the workflow run that posts the marker. The gates read this run from the API and accept the marker only
