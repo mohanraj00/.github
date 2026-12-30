@@ -4,6 +4,8 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 
 ## v2026.12.2 (2026-12-30)
 
+Commit: `078470b3135111b4fbeb4c902c9a928db63b0dcd`.
+
 - `classify` does not start the project jobs for an edit of only `CONSTITUTION.md` or `docs/STANDARD.md`. The two files keep their security review and their level 1. A project whose suite reads one of them adds it to `code` (#85).
 - A gate that failed before the review result came runs again when its gate run ends, also if the run was in the queue. The end of a failed gate run now starts `gates-rerun` (#84).
 - `gates-rerun` reads each page of the open PRs. Before, it read only the first 100 open PRs (#89).

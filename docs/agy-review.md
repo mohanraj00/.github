@@ -34,7 +34,7 @@ python3 -B <gates checkout>/gates/cross_review.py --base origin/main --work <new
 
 ```bash
 git clone https://github.com/mohanraj00/.github.git ../dot-github
-git -C ../dot-github checkout c45435adf7e54b2116260c8bc490626a097c1bcd
+git -C ../dot-github checkout 078470b3135111b4fbeb4c902c9a928db63b0dcd
 git fetch origin main
 python3 -B ../dot-github/gates/cross_review.py --base origin/main --work "$(mktemp -d)"
 ```
