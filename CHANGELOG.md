@@ -8,6 +8,7 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 - A gate that failed before the review result came runs again when its gate run ends, also if the run was in the queue. The end of a failed gate run now starts `gates-rerun` (#84).
 - `gates-rerun` reads each page of the open PRs. Before, it read only the first 100 open PRs (#89).
 - The requirement map has a third form, `duty`, for a part of a requirement that another party must do. An entry can have more than one form, and `duty` can be a list. Each present map stays valid (#88, #91).
+- `docs/STANDARD.md` has a rule for macOS: a PR runs at most one macOS job. On 2026-12-30 each project obeys it on `main`, so no project changes its `ci.yml` (#92).
 
 Added repin steps:
 

@@ -273,6 +273,7 @@ Each repository has the same 4 required checks:
 - Package the gates as a composite action, so that the tools and the workflow cannot differ.
 - Parse each workflow in CI. In a test, an invalid workflow passed the project check and both Codex reviews.
 - Use SHA pins, `permissions: {}`, job timeouts and `persist-credentials: false`.
+- A PR runs at most one macOS job, because GitHub has few free macOS runners. The other macOS jobs run on `main` and on request.
 - Enable Dependabot for actions with an exact copy of `docs/dependabot.yml` of `mohanraj00/.github` at `.github/dependabot.yml`. It has one group for all GitHub Actions updates and a monthly schedule, so each project gets one bump PR each month. The owner merges the bump PR, because it is level 1.
 - The Claude workflow uses the hardened aavanam form in each repository.
 - The main ruleset has squash only, linear history and resolved threads. It dismisses a stale approval when a push occurs. Remove classic protection.
