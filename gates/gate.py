@@ -203,6 +203,7 @@ PIN = re.compile(rb'(mohanraj00/\.github/gates@)([0-9a-f]{40})(?![0-9A-Za-z])')
 # The pr-policy form is the record of the aavanam and entelos gates before this action.
 RECORD = re.compile(r'<!-- (?:gates|pr-policy):approval label=(\S+) head=([0-9a-f]{40}) base=(\S+) -->')
 STATE = re.compile(r'<!-- codex-review-state:v1 (.*?) -->')
+SECURITY_STATE = re.compile(r'<!-- codex-security-review:v1 (.*?) -->')
 # Codex names the commit with 10 hex digits. A shorter prefix is easier to match with a different commit.
 REVIEWED = re.compile(r'\*\*Reviewed commit:\*\* `([0-9a-f]{10,40})`')
 CLEAN = re.compile(r'^Security review completed\. No security issues were found in this pull request\.$', re.M)
@@ -215,6 +216,8 @@ CODE_TIME = re.compile(r'\*\*Code Review\*\* \|[^\n]*?<relative-time datetime="(
 # A run waits at most WAIT seconds for that record.
 FRESH = 300
 WAIT = 120
+# Codex posts the security receipt a few seconds before it writes the final status. The gate waits at most this time.
+STATUS_WAIT = 60
 # The run of the labeled event posts the record, and the Actions queue can delay that run. Thus an admin label with no
 # record newer than its labeled event is pending, and the gate does not remove it, for at most PENDING seconds.
 # A pending label does not count as an approval. After PENDING seconds with no record, the label is stale.
@@ -694,6 +697,36 @@ def codex_security(comments, changed):
             results.append((None, False))
             errors.append('A Codex security receipt has no "Reviewed commit" line. The receipt format changed.')
     return results, errors
+
+
+def codex_security_state(comments, changed):
+    """Return (commit, status, findings) from the latest Codex summary with a security review after the last base change, or None.
+    The status is "completed" only if each record of the summary says so. An unreadable record gives (None, "unreadable", False)."""
+    latest = None
+    for item in comments:
+        body = item.get('body') or ''
+        if (item.get('user') or {}).get('login') != CODEX or not after(item, changed, 'updated_at'):
+            continue
+        records = []
+        try:
+            found = SECURITY_STATE.search(body)
+            if found:
+                data = json.loads(found.group(1))
+                records.append((data['headSha'], data['status'], False))
+            found = STATE.search(body)
+            data = json.loads(found.group(1)).get('security_review') if found else None
+            if data and data.get('commit_sha'):
+                records.append((data['commit_sha'], data['status'], data.get('has_any_findings') is True))
+            if any(not re.fullmatch('[0-9a-f]{40}', x[0]) for x in records) or len({x[0] for x in records}) > 1:
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            records = [(None, 'unreadable', False)]
+        if not records:
+            continue
+        status = next((str(x[1]) for x in records if x[1] != 'completed'), 'completed')
+        if latest is None or stamp(item['updated_at']) >= stamp(latest[0]):
+            latest = (item['updated_at'], (records[0][0], status, any(x[2] for x in records)))
+    return latest[1] if latest else None
 
 
 def codex_code(comments, changed):
@@ -1423,6 +1456,27 @@ def docstring_check(gh, pr, listed, files):
     return proved, None
 
 
+def state_problem(state, clean, head):
+    """Return (status, line) if the Codex summary does not agree with the clean receipt, or None.
+    The summary counts if it is about the commit of the receipt or about the current head. Then it must say "completed" with
+    no finding. Codex posts a review with findings as a PR review, so the receipts do not show it."""
+    if not clean or state is None:
+        return None
+    commit, status, findings = state
+    if commit and not commit.startswith(clean) and commit != head:
+        return None
+    if status == 'completed' and not findings:
+        return None
+    where = 'commit %s' % commit[:12] if commit else 'an unknown commit'
+    if findings:
+        return status, ('The Codex summary says that the security review of %s has findings, so the clean receipt does not count. '
+                        'Fix them, or write the answer on the PR and ask the owner to add the security-reviewed label.' % where)
+    if status == 'running':
+        return status, ('The Codex security review of %s is in progress. If its result is clean, the gate runs again.' % where)
+    return status, ('The Codex summary gives the status "%s" for the security review of %s, so the clean receipt does not count. '
+                    'Ask for the security review one more time.' % (show(status), where))
+
+
 def security_review(gh, config, pr, paths, complete, comments, changed, files=()):
     """Return (passed, lines, drop, summary). The summary is one line that tells the agent if a security review is necessary."""
     labels = {x['name'] for x in pr['labels']}
@@ -1513,8 +1567,20 @@ def security_review(gh, config, pr, paths, complete, comments, changed, files=()
         return 'Security review: needed. The PR changes: %s.' % described(config, listed)
 
     results, errors = codex_security(comments, changed)
-    lines += errors
     clean = results[-1][0] if results and results[-1][0] and results[-1][1] else None
+    problem, waited = state_problem(codex_security_state(comments, changed), clean, head), 0
+    while clean and problem and problem[0] == 'running' and waited < STATUS_WAIT:
+        gh.sleep(10)
+        waited += 10
+        comments = gh.comments()
+        results, errors = codex_security(comments, changed)
+        clean = results[-1][0] if results and results[-1][0] and results[-1][1] else None
+        problem = state_problem(codex_security_state(comments, changed), clean, head)
+    lines += errors
+    if clean and problem:
+        # A receipt with no issue is not sufficient if the summary of Codex does not agree with it.
+        lines.append(problem[1])
+        clean = None
     if clean and covers(clean):
         return True, lines + ['The Codex security review of %s found no security issues.' % name(clean)], [], summary(clean)
     # A Claude security result is advisory. It never passes the gate. The owner reads it and adds the security-reviewed label.

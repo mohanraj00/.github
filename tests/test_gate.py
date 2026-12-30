@@ -47,6 +47,17 @@ def state(commit=HEAD, status='completed', findings=False, unresolved=None, done
     return '<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 %s -->\n<details>%s' % (json.dumps(data), row)
 
 
+def security_summary(commit=HEAD, status='completed', findings=None, marker='same', at='2026-11-07T10:00:02Z'):
+    """Return the Codex summary comment with the two records of a security review. The marker can have a different status."""
+    data = {'code_review': {'commit_sha': None, 'has_any_findings': None, 'has_unresolved_findings': None, 'status': None},
+            'security_review': {'commit_sha': commit, 'has_any_findings': findings, 'has_unresolved_findings': findings, 'status': status}}
+    lines = ['<!-- codex-review-state:v1 %s -->' % json.dumps(data)]
+    if marker is not None:
+        lines.append('<!-- codex-security-review:v1 %s -->' % json.dumps(
+            {'headSha': commit, 'status': status if marker == 'same' else marker}))
+    return comment(gate.CODEX, '\n'.join(lines), '2026-11-07T09:55:00Z', at)
+
+
 def comment(login, body, at='2026-11-07T10:00:00Z', updated=None):
     return {'user': {'login': login}, 'body': body, 'created_at': at, 'updated_at': updated or at}
 
@@ -541,6 +552,81 @@ class SecurityTest(unittest.TestCase):
         passed, message, _ = check('security-review', Fake(files=['src/a.py'], comments=[comment(gate.CODEX, body)]))
         self.assertFalse(passed)
         self.assertIn('The receipt format changed.', message)
+
+    def with_summary(self, *summaries, receipt=HEAD, **options):
+        receipts = [comment(gate.CODEX, CLEAN_RECEIPT % receipt[:10])]
+        fake = Fake(files=['src/a.py'], comments=receipts + list(summaries), **options)
+        return check('security-review', fake) + (fake,)
+
+    def test_a_completed_summary_agrees_with_the_receipt(self):
+        for summary in (security_summary(), security_summary(marker=None)):
+            passed, message, _, fake = self.with_summary(summary)
+            self.assertTrue(passed, message)
+            self.assertEqual(fake.slept, 0)
+
+    def test_a_status_that_is_not_completed_stops_the_receipt(self):
+        # #74: the receipt had no finding, and only the marker said "failed".
+        for summary in (security_summary(marker='failed'), security_summary(status='failed', marker='completed'),
+                        security_summary(status='failed', marker=None), security_summary(marker='a-new-status'),
+                        security_summary(marker=''), security_summary(status=None, marker=None)):
+            with self.subTest(summary=summary['body']):
+                passed, message, _, fake = self.with_summary(summary)
+                self.assertFalse(passed)
+                self.assertIn('Ask for the security review one more time.', message)
+                self.assertEqual(fake.slept, 0)
+
+    def test_an_unreadable_summary_stops_the_receipt(self):
+        good = security_summary()['body']
+        for body in (good.replace('"headSha": ', '"head": '), good.replace('"headSha": "%s"' % HEAD, '"headSha": "%s"' % OLD),
+                     good.replace('"headSha": "%s"' % HEAD, '"headSha": 7'), '<!-- codex-security-review:v1 {x} -->',
+                     '<!-- codex-security-review:v1 [] -->'):
+            with self.subTest(body=body):
+                passed, message, _, _ = self.with_summary(comment(gate.CODEX, body))
+                self.assertFalse(passed)
+                self.assertIn('unreadable', message)
+
+    def test_a_summary_with_findings_stops_an_older_receipt(self):
+        # Codex posts a review with findings as a PR review, so the last receipt is still the clean receipt.
+        for receipt in (HEAD, OLD):
+            passed, message, _, _ = self.with_summary(security_summary(findings=True), receipt=receipt,
+                                                      compare={OLD: (True, ['README.md'], True)})
+            self.assertFalse(passed)
+            self.assertIn('has findings', message)
+
+    def test_a_summary_for_a_different_commit_has_no_effect(self):
+        for options in ({'status': 'failed'}, {'status': 'running'}, {'findings': True}):
+            passed, message, _, fake = self.with_summary(security_summary(OLD, **options))
+            self.assertTrue(passed, message)
+            self.assertEqual(fake.slept, 0)
+
+    def test_the_latest_summary_decides(self):
+        failed, done = security_summary(status='failed'), security_summary(at='2026-11-07T10:07:00Z')
+        for order in ((failed, done), (done, failed)):
+            passed, message, _, _ = self.with_summary(*order)
+            self.assertTrue(passed, message)
+        self.assertFalse(self.with_summary(done, security_summary(status='failed', at='2026-11-07T10:08:00Z'))[0])
+
+    def test_a_summary_of_another_user_does_not_count(self):
+        body = security_summary(status='failed')['body']
+        self.assertTrue(self.with_summary(comment('mohanraj00', body))[0])
+
+    def test_the_gate_waits_for_the_final_status(self):
+        # Codex posts the receipt a few seconds before the final status.
+        fake = Fake(files=['src/a.py'], comments=[comment(gate.CODEX, CLEAN_RECEIPT % HEAD[:10]), security_summary(status='running')])
+        def finish():
+            fake.comment_list[1] = security_summary()
+        fake.on_sleep = finish
+        passed, message, _ = check('security-review', fake)
+        self.assertTrue(passed, message)
+        self.assertEqual(fake.slept, 10)
+        passed, message, _, fake = self.with_summary(security_summary(status='running'))
+        self.assertFalse(passed)
+        self.assertIn('is in progress', message)
+        self.assertEqual(fake.slept, gate.STATUS_WAIT)
+
+    def test_the_owner_label_still_passes_after_a_failed_status(self):
+        passed, message, _, _ = self.with_summary(security_summary(status='failed'), record('security-reviewed'), labels=['security-reviewed'])
+        self.assertTrue(passed, message)
 
     def test_a_clean_review_stays_valid_if_the_new_commits_touch_no_listed_path(self):
         comments = [comment(gate.CODEX, CLEAN_RECEIPT % OLD[:10])]

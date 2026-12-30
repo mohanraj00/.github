@@ -123,7 +123,7 @@ The gates do not protect against an actor with write access. That actor uses the
 
 - If the code reviewer is not available, agy does the review. If agy built the change or is not available, the owner does a manual review.
 - The local agy review is `gates/cross_review.py` of `mohanraj00/.github` at the gate pin of the project. A project does not keep its own copy. Before the review, the tool sends one short prompt to agy with a time limit. If that call fails, times out or asks for a sign-in, the tool stops and sends no diff.
-- Ask one time for each head commit, and at most 3 times for each PR. The `gate` job of the Claude workflow stops a second Claude review of one kind for a head, and a Claude review after 3 of one kind.
+- Ask one time for each head commit, and at most 3 times for each PR. If the `security-review` check says that a Codex security review did not complete, ask for that review one more time for the same head. The `gate` job of the Claude workflow stops a second Claude review of one kind for a head, and a Claude review after 3 of one kind.
 - The `cross-review` check fails if a PR has more than 3 `@codex review` requests from the owner login. The text is "Codex review cap reached. Examine the approach and report to the owner."
 - At the cap, stop the requests. Examine the approach, then report to the owner. The owner decides if more reviews are necessary. To permit more requests, the owner adds the `review-cap-lifted` label. The label lifts the cap of `@codex review` requests and the cap of 3 Claude reviews of each kind. The gate records the label for the current head and base, as for the other owner labels. The rule of one request for each head commit still applies.
 - When a finding shows a class of problem, fix all instances of the class in the same commit.
@@ -269,6 +269,7 @@ The gates read a Codex result with these rules:
 - Read `commit_sha` and `status` from the `codex-review-state:v1` data in the summary comment.
 - Do not use `has_unresolved_findings` alone. The value stayed `true` in a test after the threads were resolved.
 - For a security review, read the receipt text. The value of `has_any_findings` was `null` after a completed security review.
+- A clean receipt is not sufficient alone. If the summary comment has a security status for the same commit or for the current head, the status must be `completed` with no finding.
 - If the receipt format changes, fail closed and use the fallback, because Codex calls its security review experimental.
 
 ## Fork PRs
