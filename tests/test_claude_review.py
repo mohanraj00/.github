@@ -149,6 +149,29 @@ class CommentTest(unittest.TestCase):
                     self.assertEqual(claude_review.MARKER.findall(claude_review.comment_body('success', HEAD, text, kind, '42', BASE, structured)),
                                      [(kind, HEAD, BASE, count, '42')])
 
+    def test_a_nit_is_not_a_finding_only_in_the_form_of_the_prompt(self):
+        # #95: a clean review with one nit gave unknown, because the nit started with the file and the line.
+        nit, defect = 'Nit: docs/a.md:146: remove one blank line.', 'src/a.py:3: the input is not checked.'
+        for text, structured, count in (('No defect.\n\n' + nit, '0', '0'),
+                                        ('No defect.\n\n- ' + nit + '\n- ' + nit, '0', '0'),
+                                        # A defect stays a finding.
+                                        ('1. ' + defect, '1', '1'),
+                                        ('1. ' + defect + '\n\n- ' + nit, '1', '1'),
+                                        # In doubt, the result stays unknown.
+                                        ('- ' + defect + '\n- ' + nit, '0', 'unknown'),
+                                        ('Nit (1 of at most 3):\n- docs/a.md:146: remove one blank line.', '0', 'unknown'),
+                                        ('Nit: docs/a.md:146: remove one blank line.\nsrc/a.py:3: the input is not checked.', '0', 'unknown'),
+                                        ('- Nit: P2 src/a.py:3: the input is not checked.', '0', 'unknown')):
+            with self.subTest(text=text, structured=structured):
+                self.assertEqual(claude_review.findings(text, structured), count)
+
+    def test_the_code_prompt_gives_the_form_of_a_nit(self):
+        prompt = claude_review.PROMPTS['code']
+        self.assertIn('A nit is not a finding, so do not count it.', prompt)
+        self.assertIn('Start the line of each nit with "Nit:", then give the file and the line.', prompt)
+        self.assertIn('If you are not sure that an issue is a nit, it is a finding.', prompt)
+        self.assertNotIn('Nit:', claude_review.PROMPTS['security'])
+
     def test_a_progress_line_before_the_review_text_does_not_change_the_count(self):
         # The two texts of #25.
         progress = 'I read the whole diff in ranges. This is the final review.'

@@ -30,7 +30,9 @@ The files in the working directory are from the default branch, not from the pul
 Give the result as structured output. Put the review text in the review field. Give the file, the line and the reason for each finding. Put the number of findings in the findings field. If you find no defect, set findings to 0. Set complete to true only if you read all of the diff.
 '''
 PROMPTS={
-    'code':'Do a code review. Use the Review guidelines in AGENTS.md, and end the review with the line that they require.\n\n'+COMMON,
+    'code':'Do a code review. Use the Review guidelines in AGENTS.md, and end the review with the line that they require.\n\n'
+        'A nit is a style or naming issue with no effect on behavior. A nit is not a finding, so do not count it. Start the line of each nit with "Nit:", '
+        'then give the file and the line. If you are not sure that an issue is a nit, it is a finding.\n\n'+COMMON,
     'security':'Do a security review. Report only security defects. Use the Review guidelines in AGENTS.md. Do not end the review with a "Security review:" line.\n\n'+COMMON,
 }
 FAILED='NO VALID CLAUDE REVIEW'

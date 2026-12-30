@@ -130,4 +130,6 @@ gh run rerun <run-id> --failed
 
 The `gates-rerun` workflow runs the failed gate jobs again when a Codex result arrives or a Claude review run completes. It also starts when a gate run fails, and then it runs the failed jobs again only if a review result is newer than a failed job.
 
+A job that failed before it started can have no start time. Then `gates-rerun` compares the result with the start time of the gate run. GitHub changes this time for each new attempt, so there is no loop. If the gate run also has no start time, `gates-rerun` writes a line in its log and continues with the next PR. Then run the failed jobs again with the command above (#94).
+
 If the gate run is in the queue, `gates-rerun` does not wait for it. A job that starts later reads the new result. If a job of that run failed before the result, the completion of the run starts `gates-rerun` again (#84). If the gate run is in progress, `gates-rerun` waits at most 180 seconds for it. A newer `gates-rerun` job of the same PR stops the older job. The newer job reads the gate run again, so it does the work of the older job. A comment that the job condition skips cannot stop a job.

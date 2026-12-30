@@ -17,6 +17,8 @@ The gates trust the finding count of a model review. The Codex security receipt 
 - The count is 0, and a line of the text starts with a severity tag or a `path:line` reference.
 - The count is 0, and a severity tag P0 to P3 is at any position in the text. Thus a clean review that writes "no P1 defect" also gives `findings=unknown`.
 
+The prompt of the code review says that a nit is not a finding, and that its line starts with `Nit:`. Such a line does not start with a `path:line` reference, so a clean review with a nit gives `findings=0` (#95). If the model writes a nit in a different form, the result can stay `unknown`. This is intended, because the check cannot know if the line is a nit or a defect. A model that writes a defect as a nit gives a false count, as in the next paragraph.
+
 The check reads the text in NFKC form with no format characters. Thus a full-width or a zero-width character cannot hide a signal. This check blocks only a count that does not agree with the text. It does not block prose that describes a defect with no severity tag and no `path:line` reference. It does not block a model that omits a finding or that sets a false count. A prompt injection in the diff can cause these results.
 
 ## Count line that a diff can supply (#59, P2)
