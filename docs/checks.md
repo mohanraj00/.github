@@ -32,6 +32,7 @@ Each check writes its reason lines in the job log. `security-review` also writes
 Selects the project jobs of `ci-ok`. It reads `.github/gates.json` from the base branch, so a PR cannot mark its own change as docs.
 
 - Output `docs_only=true` and `code=false` if no changed path is on a security, level 1 or `code` list. The log line is `Docs-only change.`
+- An edit of `CONSTITUTION.md` or `docs/STANDARD.md` also gives `docs_only=true`, if the project does not have the file in `code`. The reviews and the level of these files do not change.
 - Else `docs_only=false` and `code=true`. The log line is `The project jobs run.`
 - With no PR, for example a push to `main`, the project jobs run.
 
