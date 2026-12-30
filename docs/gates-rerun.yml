@@ -8,11 +8,15 @@ name: Gates rerun
 #   review workflow starts this run. That event does not name the PR, so the job checks each open PR.
 #   Each PR comment starts the Claude review workflow, and a comment that is not a review request gives a skipped run.
 #   The filter on the skipped conclusion stops a runner with actions: write for each of these comments.
+# - workflow_run of Gates: a gate job can fail before the result arrives, while another job of the same run waits for a
+#   runner. GitHub runs the failed jobs again only after the run completes. Thus the completion of a failed run starts this
+#   job, and it runs the gates again only if a review result is newer than a failed job (#84). Each new run of the jobs is
+#   newer than that result, so there is no loop.
 on:
   issue_comment:
     types: [created]
   workflow_run:
-    workflows: [Claude review]
+    workflows: [Claude review, Gates]
     types: [completed]
 permissions: {}
 jobs:
@@ -20,7 +24,8 @@ jobs:
     if: >-
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
       (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' || github.event.comment.user.login == 'github-actions[bot]')) ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'skipped')
+      (github.event_name == 'workflow_run' && github.event.workflow_run.name != 'Gates' && github.event.workflow_run.conclusion != 'skipped') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Gates' && github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # One job for each PR. A newer job of the same PR stops the older job, so jobs do not pile up on the runners.
@@ -31,7 +36,8 @@ jobs:
         gates-rerun-${{
         ((github.event_name == 'issue_comment' && github.event.issue.pull_request &&
         (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' || github.event.comment.user.login == 'github-actions[bot]')) && format('pr-{0}', github.event.issue.number)) ||
-        ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'skipped') && 'open-prs') ||
+        ((github.event_name == 'workflow_run' && github.event.workflow_run.name != 'Gates' && github.event.workflow_run.conclusion != 'skipped') && 'open-prs') ||
+        ((github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Gates' && github.event.workflow_run.conclusion == 'failure') && format('pr-{0}', github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha)) ||
         format('skip-{0}', github.run_id) }}
       cancel-in-progress: true
     permissions:
@@ -43,8 +49,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.issue.number }}
+          GATE_HEAD: ${{ github.event.workflow_run.name == 'Gates' && github.event.workflow_run.head_sha || '' }}
         run: |
-          if [ -n "$PR" ]; then prs=$PR; else prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number'); fi
+          if [ -n "$PR" ]; then prs=$PR
+          elif [ -n "$GATE_HEAD" ]; then prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[] | select(.head.sha == env.GATE_HEAD) | .number')
+          else prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number'); fi
           # The job waits at most 420 seconds in total, and at most 180 seconds for one run.
           deadline=$((SECONDS + 420))
           for pr in $prs; do
@@ -53,15 +62,22 @@ jobs:
             latest=$(gh api "repos/$REPO/actions/workflows/gates.yml/runs?head_sha=$head&event=pull_request_target&per_page=100" --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | max_by([.created_at, .id]) | select(.) | "\(.id) \(.status)"')
             read -r run status <<< "$latest"
             if [ -z "$run" ]; then echo "No gate run for PR $pr at head $head. A canceled run does not count. To start a run, edit the PR text."; continue; fi
-            # A run that has not started reads the comments when it starts. Do not hold a runner while it waits for one.
-            if [ "$status" != in_progress ] && [ "$status" != completed ]; then echo "Gate run $run of PR $pr is $status. It reads the new result when it starts."; continue; fi
+            # Do not hold a runner while the gate run waits for one. A run in the queue can already have a failed job (#84).
+            if [ "$status" != in_progress ] && [ "$status" != completed ]; then echo "Gate run $run of PR $pr is $status. A job that starts later reads the new result. This workflow starts again if the run fails."; continue; fi
             # A run in progress can read the comments before the reviewer posts, so wait a short time for it to complete.
             if [ "$status" = in_progress ]; then
               wait=$((deadline - SECONDS)); if [ "$wait" -gt 180 ]; then wait=180; fi
               if [ "$wait" -gt 0 ]; then timeout "$wait" gh run watch "$run" -R "$REPO" --interval 15 > /dev/null || true; fi
             fi
             conclusion=$(gh api "repos/$REPO/actions/runs/$run" --jq '.conclusion // ""')
-            if [ "$conclusion" = failure ]; then gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs"
+            if [ "$conclusion" = failure ]; then
+              # A job that started after the last result has read it. The gates also post comments, so read only the results.
+              first=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .started_at] | min // ""')
+              new=$(FIRST=$first gh api "repos/$REPO/issues/$pr/comments?since=$first&per_page=100" --jq '[.[] | select(.created_at >= env.FIRST) | select(.user.login == "chatgpt-codex-connector[bot]" or (.user.login == "github-actions[bot]" and (.body | startswith("<!-- claude-review:v"))))] | length')
+              if [ "$new" -gt 0 ]; then
+                # A second job can start the same run. Then GitHub refuses this request, and the run is not complete.
+                gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" || [ "$(gh api "repos/$REPO/actions/runs/$run" --jq .status)" != completed ]
+              else echo "No review result is newer than the failed jobs of gate run $run of PR $pr."; fi
             elif [ -z "$conclusion" ]; then echo "Gate run $run of PR $pr is still in progress. Run its failed jobs again when it completes."
             else echo "Gate run $run of PR $pr has no failed job ($conclusion)."; fi
           done

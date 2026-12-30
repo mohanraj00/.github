@@ -72,16 +72,17 @@ class CallerTest(unittest.TestCase):
     def test_the_rerun_starts_only_for_the_reviewers(self):
         for login in ('chatgpt-codex-connector[bot]', 'github-actions[bot]'):
             self.assertIn("github.event.comment.user.login == '%s'" % login, RERUN)
-        self.assertIn('workflows: [Claude review]', RERUN)
+        self.assertIn('workflows: [Claude review, Gates]', RERUN)
         self.assertIn('actions/workflows/gates.yml/runs', RERUN)
         self.assertNotIn('actions/checkout', RERUN)
 
     def test_the_rerun_skips_a_claude_run_that_was_skipped(self):
         condition = jobs(RERUN)['rerun'].split('if: >-\n', 1)[1].split('\n    runs-on:', 1)[0]
         condition = ' '.join(condition.split())
-        self.assertIn("github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'skipped'", condition)
+        self.assertIn("github.event_name == 'workflow_run' && github.event.workflow_run.name != 'Gates' && "
+                      "github.event.workflow_run.conclusion != 'skipped'", condition)
         branches = condition.split(' || (github.event_name == ')
-        self.assertEqual(len(branches), 2)
+        self.assertEqual(len(branches), 3)
         self.assertNotIn("event_name == 'workflow_run'", branches[0])
         for login in ('chatgpt-codex-connector[bot]', 'github-actions[bot]'):
             self.assertIn("github.event.comment.user.login == '%s'" % login, branches[0])
@@ -119,6 +120,8 @@ FAKE_GH = """#!/usr/bin/env python3
 import json, os, re, subprocess, sys
 state = json.load(open(os.environ['FAKE_STATE']))
 args = sys.argv[1:]
+RECEIPT = {'user': {'login': 'chatgpt-codex-connector[bot]'}, 'body': '<!-- codex-review-receipt:v1 -->',
+           'created_at': '2026-12-30T02:40:00Z', 'updated_at': '2026-12-30T02:40:00Z'}
 with open(os.environ['FAKE_LOG'], 'a') as log:
     log.write(' '.join(args) + '\\n')
 if args[:2] == ['run', 'watch']:
@@ -126,8 +129,20 @@ if args[:2] == ['run', 'watch']:
 path = [a for a in args[1:] if a.startswith('repos/')][0]
 if path in state.get('fail', []):
     sys.exit(1)
+if args[-1] == '.status':
+    print(state.get('status_now', 'completed'))
+    sys.exit(0)
 if '-X' in args:
     sys.exit(0)
+if 'jobs' in path or '/comments' in path or ('state=open' in path and state.get('heads')):  # the real filter reads the list of the API
+    if '/jobs' in path:
+        value = {'jobs': state.get('jobs', [{'conclusion': 'failure', 'started_at': '2026-12-30T02:34:00Z'}])}
+    elif '/comments' in path:
+        since = re.search(r'since=([^&]+)', path).group(1)
+        value = [x for x in state.get('comments', [RECEIPT]) if x['updated_at'] >= since]
+    else:
+        value = [{'number': int(n), 'head': {'sha': sha}} for n, sha in state['heads'].items()]
+    sys.exit(subprocess.run(['jq', '-r', args[args.index('--jq') + 1]], input=json.dumps(value), text=True).returncode)
 for pattern, key in ((r'pulls\\?state=open', 'open'), (r'pulls/(\\d+)$', 'pulls'),
                      (r'gates.yml/runs\\?head_sha=(\\w+)', 'runs'), (r'actions/runs/(\\d+)$', 'conclusion')):
     found = re.search(pattern, path)
@@ -159,7 +174,7 @@ def step(text):
 class RerunDryRunTest(unittest.TestCase):
     """Run the step of the rerun template with a fake gh (#68)."""
 
-    def run_step(self, state, pr='7'):
+    def run_step(self, state, pr='7', gate_head=''):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             for name, text in (('gh', FAKE_GH), ('timeout', FAKE_TIMEOUT)):
@@ -167,7 +182,7 @@ class RerunDryRunTest(unittest.TestCase):
                 (folder / name).chmod(0o755)
             (folder / 'state.json').write_text(json.dumps(state))
             (folder / 'step.sh').write_text(step(RERUN))
-            env = dict(os.environ, PATH='%s:%s' % (folder, os.environ['PATH']), REPO='o/r', PR=pr,
+            env = dict(os.environ, PATH='%s:%s' % (folder, os.environ['PATH']), REPO='o/r', PR=pr, GATE_HEAD=gate_head,
                        GH_TOKEN='x', FAKE_STATE=str(folder / 'state.json'), FAKE_LOG=str(folder / 'log'))
             done = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', str(folder / 'step.sh')],
                                   env=env, capture_output=True, text=True, timeout=60)
@@ -258,6 +273,61 @@ class RerunDryRunTest(unittest.TestCase):
         self.assertIn('-X POST repos/o/r/actions/runs/12/rerun-failed-jobs', log)
         self.assertNotIn('runs/11/rerun', log)
 
+    def comment(self, created, login='chatgpt-codex-connector[bot]', body='<!-- codex-review-receipt:v1 -->', updated=None):
+        return {'user': {'login': login}, 'body': body, 'created_at': created, 'updated_at': updated or created}
+
+    def failed_job(self, started, conclusion='failure'):
+        return {'conclusion': conclusion, 'started_at': started}
+
+    def test_a_queued_run_starts_the_workflow_again_when_it_completes(self):
+        done, _ = self.run_step(self.state('queued'))
+        self.assertIn('This workflow starts again if the run fails.', done.stdout)
+
+    def test_a_job_that_failed_before_the_result_runs_again_after_the_run(self):
+        # The times of #84: one job failed, the result came, and a later job kept the run in the queue.
+        jobs = [self.failed_job('2026-12-30T03:14:16Z'), self.failed_job('2026-12-30T03:19:29Z'),
+                self.failed_job('2026-12-30T03:10:00Z', 'success')]
+        state = self.state('completed', 'failure', jobs=jobs, comments=[self.comment('2026-12-30T03:19:12Z')], heads={'7': 'abc', '8': 'def'})
+        done, log = self.run_step(state, pr='', gate_head='abc')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', log)
+        self.assertIn('since=2026-12-30T03:14:16Z', log)
+        self.assertNotIn('pulls/8', log)
+
+    def test_a_failed_run_with_no_newer_result_does_not_run_again(self):
+        # Without this rule, each failed run starts the next run with no end.
+        started = '2026-12-30T03:14:16Z'
+        old, new = '2026-12-30T03:14:15Z', '2026-12-30T03:19:12Z'
+        for name, comments in (('no comment', []), ('an old result', [self.comment(old)]),
+                               ('an edit of an old result', [self.comment(old, updated=new)]),
+                               ('an approval record of the gates', [self.comment(new, 'github-actions[bot]', '<!-- gates:approval label=accepted -->')]),
+                               ('a different person', [self.comment(new, 'mallory')]),
+                               ('a copy of the Claude marker', [self.comment(new, 'mallory', '<!-- claude-review:v2 kind=code')])):
+            for options in ({'pr': '7'}, {'pr': '', 'gate_head': 'abc'}):
+                with self.subTest(name=name, options=options):
+                    state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=comments, heads={'7': 'abc'})
+                    done, log = self.run_step(state, **options)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn('No review result is newer than the failed jobs of gate run 11 of PR 7.', done.stdout)
+                    self.assertNotIn('-X POST', log)
+
+    def test_a_newer_claude_result_runs_the_jobs_again(self):
+        comments = [self.comment('2026-12-30T03:19:12Z', 'github-actions[bot]', '<!-- claude-review:v2 kind=code head=x -->\nText')]
+        state = self.state('completed', 'failure', jobs=[self.failed_job('2026-12-30T03:14:16Z')], comments=comments)
+        self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', self.run_step(state)[1])
+
+    def test_a_refused_rerun_fails_only_if_no_other_job_started_the_run(self):
+        for status, code in (('queued', 0), ('completed', 1)):
+            with self.subTest(status=status):
+                state = self.state('completed', 'failure', status_now=status, fail=['repos/o/r/actions/runs/11/rerun-failed-jobs'])
+                self.assertEqual(self.run_step(state)[0].returncode, code)
+
+    def test_a_failed_run_of_an_old_head_starts_nothing(self):
+        done, log = self.run_step(self.state('completed', 'failure', heads={'7': 'abc'}), pr='', gate_head='0ld')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('-X POST', log)
+        self.assertNotIn('gates.yml/runs', log)
+
     def test_an_api_error_fails_the_job(self):
         state = self.state('queued', fail=['repos/o/r/actions/workflows/gates.yml/runs?head_sha=abc&event=pull_request_target&per_page=100'])
         done, log = self.run_step(state)
@@ -283,12 +353,25 @@ class RerunDryRunTest(unittest.TestCase):
     def test_an_event_that_the_condition_skips_cannot_stop_a_job(self):
         # A skipped event must not share a group with a job that runs. The group repeats each branch of the condition.
         condition, group = self.condition_and_group(RERUN)
-        comment, claude = condition[1:-1].split(') || (')
+        comment, claude, gates = condition[1:-1].split(') || (')
         self.assertEqual(group, "gates-rerun-${{ ((%s) && format('pr-{0}', github.event.issue.number)) || "
-                                "((%s) && 'open-prs') || format('skip-{0}', github.run_id) }}" % (comment, claude))
+                                "((%s) && 'open-prs') || ((%s) && format('pr-{0}', github.event.workflow_run.pull_requests[0].number || "
+                                "github.event.workflow_run.head_sha)) || format('skip-{0}', github.run_id) }}" % (comment, claude, gates))
         condition, group = self.condition_and_group(OWN_RERUN)
-        self.assertEqual(group, "gates-rerun-${{ (%s && format('pr-{0}', github.event.issue.number)) || "
-                                "format('skip-{0}', github.run_id) }}" % condition)
+        comment, gates = condition[1:-1].split(') || (')
+        self.assertEqual(group, "gates-rerun-${{ ((%s) && format('pr-{0}', github.event.issue.number)) || "
+                                "((%s) && format('pr-{0}', github.event.workflow_run.pull_requests[0].number || "
+                                "github.event.workflow_run.head_sha)) || format('skip-{0}', github.run_id) }}" % (comment, gates))
+
+    def test_only_a_failed_gate_run_starts_the_job_again(self):
+        for text in (RERUN, OWN_RERUN):
+            condition = self.condition_and_group(text)[0]
+            self.assertIn("(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Gates' && "
+                          "github.event.workflow_run.conclusion == 'failure')", condition)
+            self.assertIn("GATE_HEAD: ${{ github.event.workflow_run.name == 'Gates' && github.event.workflow_run.head_sha || '' }}", text)
+        self.assertTrue(CALLER.startswith('name: Gates\n'))
+        self.assertIn('    workflows: [Claude review, Gates]\n', RERUN)
+        self.assertIn('    workflows: [Gates]\n', OWN_RERUN)
 
 if __name__ == '__main__':
     unittest.main()
