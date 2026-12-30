@@ -1,6 +1,6 @@
 # Claude review workflow
 
-Release: v2027.01.0.
+Release: v2026.12.1.
 
 ## Purpose
 

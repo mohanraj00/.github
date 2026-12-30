@@ -1,6 +1,6 @@
 # Known limits
 
-Release: v2027.01.0.
+Release: v2026.12.1.
 
 This page holds each known limit of the gates. A finding that the stop rule of the [standard](STANDARD.md#reviews) does not fix also goes here, with its reason. The threat model of the standard excludes an actor with write access.
 
