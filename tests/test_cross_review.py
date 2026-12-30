@@ -103,6 +103,26 @@ class CrossReviewTest(unittest.TestCase):
         self.assertFalse(any(call.startswith('Review this change') for call in calls))
         self.assertFalse(self.work.exists())
 
+    def test_a_missing_rule_file_does_not_stop_the_review(self):
+        # #58: the base of this repository has no CONSTITUTION.md and no AGENTS.md.
+        for number, name in enumerate(('AGENTS.md', 'CONSTITUTION.md')):
+            git(self.repo, 'checkout', '-q', 'main')
+            git(self.repo, 'rm', '-q', name)
+            git(self.repo, 'commit', '-q', '-m', 'remove ' + name)
+            git(self.repo, 'checkout', '-q', '-B', 'topic-%d' % number)
+            (self.repo / 'a.txt').write_text(name)
+            git(self.repo, 'add', '.')
+            git(self.repo, 'commit', '-q', '-m', 'change')
+            self.work = self.work.with_name('work-%d' % number)
+            result = self.run_tool('ok')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            missing = 'AGENTS.md' if number == 0 else 'CONSTITUTION.md and no AGENTS.md'
+            self.assertIn('- The base has no %s, so the review did not use it.' % missing, result.stdout)
+            self.assertIn('no findings', result.stdout)
+
+    def test_a_base_with_each_rule_file_names_no_missing_file(self):
+        self.assertNotIn('The base has no', self.run_tool('ok').stdout)
+
     def test_a_security_path_adds_the_security_review(self):
         (self.repo / '.github/workflows').mkdir()
         (self.repo / '.github/workflows/ci.yml').write_text('name: ci\n')
