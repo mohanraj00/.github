@@ -231,7 +231,9 @@ class RerunDryRunTest(unittest.TestCase):
                 gate_run(11, 'completed', 'failure', '2026-12-30T02:33:49Z')]
         for order in itertools.permutations(runs):
             with self.subTest(order=[x['id'] for x in order]):
-                done, log = self.run_step(self.state('', runs={'abc': list(order)}, conclusion={'12': 'failure'}))
+                state = self.state('completed', runs={'abc': list(order)})
+                state['conclusion'] = {'12': 'failure'}
+                done, log = self.run_step(state)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertIn('-X POST repos/o/r/actions/runs/12/rerun-failed-jobs', log)
                 self.assertEqual(log.count('-X POST'), 1)
