@@ -1,5 +1,6 @@
 """The caller templates and the workflows of this repository keep the hardening rules of the project standard."""
 from pathlib import Path
+import itertools
 import json
 import os
 import re
@@ -115,7 +116,7 @@ class DependabotTest(unittest.TestCase):
 
 
 FAKE_GH = """#!/usr/bin/env python3
-import json, os, re, sys
+import json, os, re, subprocess, sys
 state = json.load(open(os.environ['FAKE_STATE']))
 args = sys.argv[1:]
 with open(os.environ['FAKE_LOG'], 'a') as log:
@@ -131,7 +132,10 @@ for pattern, key in ((r'pulls\\?state=open', 'open'), (r'pulls/(\\d+)$', 'pulls'
                      (r'gates.yml/runs\\?head_sha=(\\w+)', 'runs'), (r'actions/runs/(\\d+)$', 'conclusion')):
     found = re.search(pattern, path)
     if found:
-        value = state[key] if key == 'open' else state[key].get(found.group(1), '')
+        value = state[key] if key == 'open' else state[key].get(found.group(1), [] if key == 'runs' else '')
+        if key == 'runs':  # the real filter of the step reads the list of the API
+            jq = subprocess.run(['jq', '-r', args[args.index('--jq') + 1]], input=json.dumps({'workflow_runs': value}), text=True)
+            sys.exit(jq.returncode)
         print('\\n'.join(value) if key == 'open' else value)
         break
 """
@@ -141,6 +145,10 @@ echo "timeout $1" >> "$FAKE_LOG"
 shift
 exec "$@"
 """
+
+
+def gate_run(number, status, conclusion=None, created='2026-12-30T02:33:50Z'):
+    return {'id': number, 'status': status, 'conclusion': conclusion, 'created_at': created}
 
 
 def step(text):
@@ -167,7 +175,7 @@ class RerunDryRunTest(unittest.TestCase):
         return done, log
 
     def state(self, status, conclusion='', **extra):
-        result = {'open': ['7'], 'pulls': {'7': 'abc'}, 'runs': {'abc': '11 %s' % status}, 'conclusion': {'11': conclusion}}
+        result = {'open': ['7'], 'pulls': {'7': 'abc'}, 'runs': {'abc': [gate_run(11, status)]}, 'conclusion': {'11': conclusion}}
         result.update(extra)
         return result
 
@@ -218,8 +226,30 @@ class RerunDryRunTest(unittest.TestCase):
         self.assertIn('No gate run for PR 7 at head abc.', done.stdout)
         self.assertNotIn('-X POST', log)
 
+    def test_a_canceled_run_of_the_same_second_is_skipped(self):
+        runs = [gate_run(13, 'completed', 'cancelled'), gate_run(12, 'completed', 'failure'),
+                gate_run(11, 'completed', 'failure', '2026-12-30T02:33:49Z')]
+        for order in itertools.permutations(runs):
+            with self.subTest(order=[x['id'] for x in order]):
+                done, log = self.run_step(self.state('', runs={'abc': list(order)}, conclusion={'12': 'failure'}))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn('-X POST repos/o/r/actions/runs/12/rerun-failed-jobs', log)
+                self.assertEqual(log.count('-X POST'), 1)
+
+    def test_a_newer_queued_run_wins_over_a_failed_run(self):
+        runs = [gate_run(12, 'completed', 'failure'), gate_run(13, 'queued')]
+        done, log = self.run_step(self.state('', runs={'abc': runs}))
+        self.assertIn('Gate run 13 of PR 7 is queued.', done.stdout)
+        self.assertNotIn('-X POST', log)
+
+    def test_a_head_with_only_canceled_runs(self):
+        done, log = self.run_step(self.state('', runs={'abc': [gate_run(11, 'completed', 'cancelled')]}))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('A canceled run does not count.', done.stdout)
+        self.assertNotIn('-X POST', log)
+
     def test_with_no_pr_each_open_pr_is_checked(self):
-        state = {'open': ['7', '8'], 'pulls': {'7': 'abc', '8': 'def'}, 'runs': {'abc': '11 queued', 'def': '12 completed'},
+        state = {'open': ['7', '8'], 'pulls': {'7': 'abc', '8': 'def'}, 'runs': {'abc': [gate_run(11, 'queued')], 'def': [gate_run(12, 'completed', 'failure')]},
                  'conclusion': {'12': 'failure'}}
         done, log = self.run_step(state, pr='')
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -227,7 +257,7 @@ class RerunDryRunTest(unittest.TestCase):
         self.assertNotIn('runs/11/rerun', log)
 
     def test_an_api_error_fails_the_job(self):
-        state = self.state('queued', fail=['repos/o/r/actions/workflows/gates.yml/runs?head_sha=abc&event=pull_request_target&per_page=1'])
+        state = self.state('queued', fail=['repos/o/r/actions/workflows/gates.yml/runs?head_sha=abc&event=pull_request_target&per_page=100'])
         done, log = self.run_step(state)
         self.assertNotEqual(done.returncode, 0)
         self.assertNotIn('-X POST', log)
