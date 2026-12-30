@@ -5,10 +5,13 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 ## Unreleased
 
 - `gates-rerun` does not stop if a failed gate job has no start time. It uses the start time of the gate run, and it continues with the other PRs (#94).
+- A clean Claude review with a nit no longer gives `findings=unknown`. The prompt says that a nit is not a finding, and that its line starts with `Nit:`. The check of the count does not change (#95).
 
 Added repin steps:
 
 1. Copy `docs/gates-rerun.yml` of the new SHA to `.github/workflows/gates-rerun.yml`. The file has no pin, so this step is also correct without a repin.
+2. Copy `gates/claude_review.py` of the new SHA to `tools/claude_review.py`.
+3. If the `Review guidelines` in `AGENTS.md` give a different form for a nit, change them to the form `Nit:`.
 
 ## v2026.12.2 (2026-12-30)
 
