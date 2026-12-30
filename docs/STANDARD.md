@@ -1,6 +1,6 @@
 # Project standard
 
-Version: 8
+Version: 9
 
 ## Documents
 
@@ -197,10 +197,12 @@ A docs-only PR skips the project jobs, and `ci-ok` still passes. The project che
 
 These `.md` files are not docs:
 
-- agent instructions, `CONSTITUTION.md`, `docs/STANDARD.md` and skill files;
+- agent instructions and skill files;
 - `SPEC.md` and contract files;
 - `CHANGELOG.md`, in a project that has it in `level1`;
 - docs that a project test runs.
+
+An edit of only `CONSTITUTION.md` or `docs/STANDARD.md` also starts no project job. These two files keep their security review and their level 1. If the project suite reads one of them, add it to `code`. If a PR adds, removes or renames one of them, the project jobs run.
 
 ## Approvals
 

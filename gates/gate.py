@@ -255,6 +255,9 @@ SHARED_SECURITY = (['.github/*', 'CONSTITUTION.md', 'docs/STANDARD.md', 'docs/RE
 # The level 1 paths in all projects. The project config adds its gate tools and its added level 1 paths.
 SHARED_LEVEL1 = (['.github/*', 'CONSTITUTION.md', 'docs/STANDARD.md']
                  + anywhere(INSTRUCTIONS) + anywhere(AGENT_CONFIG) + anywhere(MANIFESTS))
+# Text that needs a review and the owner, but is no input of a build or of a test of the project suite. The names are exact.
+# A project whose tests read one of these files adds it to code.
+GOVERNANCE_TEXT = ('CONSTITUTION.md', 'docs/STANDARD.md')
 # The category of each shared security pattern, in the order of the check.
 SHARED_CATEGORIES = [('GitHub config', ['.github/*']),
                      ('standard document', ['CONSTITUTION.md', 'docs/STANDARD.md', 'docs/REVIEW.md', 'SECURITY.md']),
@@ -348,12 +351,13 @@ def on_list(path, patterns):
 
 
 def classify(config, paths):
-    """Return the listed paths of each kind. paths holds both ends of each move."""
+    """Return the listed paths of each kind. paths holds both ends of each move.
+    docs_only decides only the start of the project suite. The security and level1 lists decide the reviews and the level."""
     security = [x for x in paths if on_list(x, SHARED_SECURITY) or on_list(x, config['boundaries'])
                 or (on_list(x, config['security_sources']) and not match(x, config['not_security']))]
     level1 = [x for x in paths if on_list(x, SHARED_LEVEL1) or on_list(x, config['level1'])]
     code = [x for x in paths if on_list(x, config['code'])]
-    other = [x for x in paths if x not in security and x not in level1 and x not in code]
+    other = [x for x in paths if x not in code and (x in GOVERNANCE_TEXT or (x not in security and x not in level1))]
     return {'security': security, 'level1': level1, 'code': code,
             'docs_only': bool(paths) and len(other) == len(paths)}
 
@@ -1757,7 +1761,9 @@ def run(check, gh, event, config, template=''):
         config, notes = current_config(gh, config, gh.pr())
         files, complete = gh.files()
         paths = [p for x in files for p in [x['path']] + ([x['previous']] if x['previous'] else [])]
-        docs = complete and classify(config, paths)['docs_only']
+        # Only an edit of governance text is text. If one of these files comes, goes or moves, the project jobs run.
+        edits = all(x.get('status') == 'modified' for x in files if {x['path'], x['previous']} & set(GOVERNANCE_TEXT))
+        docs = complete and edits and classify(config, paths)['docs_only']
         return True, notes + ['Docs-only change.' if docs else 'The project jobs run.'], {'docs_only': str(docs).lower(), 'code': str(not docs).lower()}
     outputs = {}
     label = (event.get('label') or {}).get('name')

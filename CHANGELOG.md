@@ -2,6 +2,10 @@
 
 Each release is a tag on `main`. A project repins to the commit of the tag. See [Repin to a release](docs/repin.md).
 
+## Unreleased
+
+- `classify` does not start the project jobs for an edit of only `CONSTITUTION.md` or `docs/STANDARD.md`. The two files keep their security review and their level 1. A project whose suite reads one of them adds it to `code` (#85).
+
 ## v2026.12.1 (2026-12-30)
 
 Commit: `c45435adf7e54b2116260c8bc490626a097c1bcd`.

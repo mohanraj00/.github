@@ -416,6 +416,43 @@ class ClassifyTest(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertFalse(gate.classify(CONFIG, paths)['docs_only'])
 
+    def test_an_edit_of_only_governance_text_starts_no_suite(self):
+        for paths in (['CONSTITUTION.md'], ['docs/STANDARD.md'], ['CONSTITUTION.md', 'checksums.json', 'docs/guide.md']):
+            with self.subTest(paths=paths):
+                self.assertEqual(check('classify', Fake(files=paths))[2], {'docs_only': 'true', 'code': 'false'})
+
+    def test_governance_text_keeps_its_reviews_and_its_level(self):
+        for path in gate.GOVERNANCE_TEXT:
+            with self.subTest(path=path):
+                result = gate.classify(CONFIG, [path])
+                self.assertEqual((result['level1'], result['security'], result['docs_only']), ([path], [path], True))
+                self.assertFalse(check('acceptance', Fake(files=[path]))[0])
+                self.assertFalse(check('security-review', Fake(files=[path]))[0])
+
+    def test_governance_text_with_another_listed_path_starts_the_suite(self):
+        for path in ('src/a.go', '.github/workflows/ci.yml', 'AGENTS.md', '.claude/settings.json', 'go.mod', 'tools/a.py',
+                     'SPEC.md', 'docs/REVIEW.md', 'SECURITY.md', 'constitution.md', 'docs/standard.md', 'sub/CONSTITUTION.md/go.sum'):
+            with self.subTest(path=path):
+                self.assertEqual(check('classify', Fake(files=['CONSTITUTION.md', path]))[2]['code'], 'true')
+
+    def test_governance_text_on_the_code_list_starts_the_suite(self):
+        config = CONFIG | {'code': CONFIG['code'] + ['CONSTITUTION.md']}
+        self.assertFalse(gate.classify(config, ['CONSTITUTION.md'])['docs_only'])
+        self.assertTrue(gate.classify(config, ['docs/STANDARD.md'])['docs_only'])
+        # The base of the PR is old, and the project added the file to code later.
+        self.assertEqual(check('classify', Fake(files=['CONSTITUTION.md'], tip_config=config))[2]['code'], 'true')
+
+    def test_only_an_edit_of_governance_text_is_text(self):
+        for item in ({'path': 'CONSTITUTION.md', 'previous': None, 'status': 'removed', 'lines': 10},
+                     {'path': 'CONSTITUTION.md', 'previous': None, 'status': 'added', 'lines': 10},
+                     {'path': 'CONSTITUTION.md', 'previous': None, 'status': 'changed', 'lines': 0},
+                     {'path': 'CONSTITUTION.md', 'previous': None, 'lines': 10},
+                     {'path': 'docs/rules.md', 'previous': 'CONSTITUTION.md', 'status': 'renamed', 'lines': 0},
+                     {'path': 'docs/STANDARD.md', 'previous': 'docs/a.md', 'status': 'renamed', 'lines': 0}):
+            with self.subTest(item=item):
+                self.assertEqual(check('classify', Fake(files=[item]))[2]['code'], 'true')
+        self.assertEqual(check('classify', Fake(files=['CONSTITUTION.md'], complete=False))[2]['code'], 'true')
+
     def test_classify_output(self):
         self.assertEqual(check('classify', Fake(files=['README.md']))[2], {'docs_only': 'true', 'code': 'false'})
         self.assertEqual(check('classify', Fake(files=['src/a.go']))[2], {'docs_only': 'false', 'code': 'true'})
