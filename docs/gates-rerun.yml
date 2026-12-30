@@ -71,18 +71,22 @@ jobs:
             fi
             conclusion=$(gh api "repos/$REPO/actions/runs/$run" --jq '.conclusion // ""')
             if [ "$conclusion" = failure ]; then
-              # A job that started after the last result has read it. The gates also post comments, so read only the results.
-              # The gates accept a Claude result only after its review run completes. Thus the end of that run is the time of the
-              # result, and its comment can be some minutes older.
-              first=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .started_at] | min // ""')
-              since=$(jq -rn --arg first "$first" '$first | fromdate - 900 | todate')
-              results=$(FIRST=$first gh api "repos/$REPO/issues/$pr/comments?since=$since&per_page=100" --jq '.[] | if .user.login == "chatgpt-codex-connector[bot]" then select(.created_at >= env.FIRST) | "codex" elif .user.login == "github-actions[bot]" then .body | capture("^<!-- claude-review:v2 [^>]* run=(?<run>[0-9]+) -->") | .run else empty end')
-              new=0
-              for result in $results; do
-                if [ "$result" = codex ]; then new=1; continue; fi
-                end=$(gh api "repos/$REPO/actions/runs/$result" --jq 'select(.status == "completed") | .updated_at')
-                if [ -n "$end" ] && [[ ! "$end" < "$first" ]]; then new=1; fi
-              done
+              new=1
+              # The end of a gate run starts this job for each failed run. Then a result must be newer than a failed job, or the runs
+              # start each other with no end. The gates also post comments, so read only the results. The Codex summary changes in
+              # place, so use its last change. The gates accept a Claude result only after its review run completes, so use the end of
+              # that run. Its comment can be some minutes older.
+              if [ -n "$GATE_HEAD" ]; then
+                new=0
+                first=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .started_at] | min // ""')
+                since=$(jq -rn --arg first "$first" '$first | fromdate - 900 | todate')
+                results=$(FIRST=$first gh api --paginate "repos/$REPO/issues/$pr/comments?since=$since&per_page=100" --jq '.[] | if .user.login == "chatgpt-codex-connector[bot]" then select(.updated_at >= env.FIRST) | "codex" elif .user.login == "github-actions[bot]" then .body | capture("^<!-- claude-review:v2 [^>]* run=(?<run>[0-9]+) -->") | .run else empty end')
+                for result in $results; do
+                  if [ "$result" = codex ]; then new=1; continue; fi
+                  end=$(gh api "repos/$REPO/actions/runs/$result" --jq 'select(.status == "completed") | .updated_at')
+                  if [ -n "$end" ] && [[ ! "$end" < "$first" ]]; then new=1; fi
+                done
+              fi
               if [ "$new" = 1 ]; then
                 # A second job can start the same run. Then GitHub refuses this request, and the run is not complete.
                 gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" || [ "$(gh api "repos/$REPO/actions/runs/$run" --jq .status)" != completed ]

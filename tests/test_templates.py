@@ -302,17 +302,34 @@ class RerunDryRunTest(unittest.TestCase):
         started = '2026-12-30T03:14:16Z'
         old, new = '2026-12-30T03:14:15Z', '2026-12-30T03:19:12Z'
         for name, comments in (('no comment', []), ('an old result', [self.comment(old)]),
-                               ('an edit of an old result', [self.comment(old, updated=new)]),
                                ('an approval record of the gates', [self.comment(new, 'github-actions[bot]', '<!-- gates:approval label=accepted -->')]),
                                ('a different person', [self.comment(new, 'mallory')]),
                                ('a copy of the Claude marker', [self.comment(new, 'mallory', '<!-- claude-review:v2 kind=code')])):
-            for options in ({'pr': '7'}, {'pr': '', 'gate_head': 'abc'}):
-                with self.subTest(name=name, options=options):
-                    state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=comments, heads={'7': 'abc'})
-                    done, log = self.run_step(state, **options)
-                    self.assertEqual(done.returncode, 0, done.stderr)
-                    self.assertIn('No review result is newer than the failed jobs of gate run 11 of PR 7.', done.stdout)
-                    self.assertNotIn('-X POST', log)
+            with self.subTest(name=name):
+                state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=comments, heads={'7': 'abc'})
+                done, log = self.run_step(state, pr='', gate_head='abc')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn('No review result is newer than the failed jobs of gate run 11 of PR 7.', done.stdout)
+                self.assertNotIn('-X POST', log)
+
+    def test_an_event_of_a_reviewer_always_runs_the_failed_jobs_again(self):
+        # One result gives one event, so no time is necessary. Only the end of a gate run can make a loop.
+        for pr in ('7', ''):
+            with self.subTest(pr=pr):
+                done, log = self.run_step(self.state('completed', 'failure', comments=[]), pr=pr)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', log)
+                self.assertNotIn('/comments', log)
+
+    def test_the_codex_summary_that_changes_in_place_is_a_result(self):
+        summary = self.comment('2026-12-30T03:10:00Z', body='<!-- codex-pull-request-review-summary -->', updated='2026-12-30T03:19:15Z')
+        for started, again in (('2026-12-30T03:14:16Z', True), ('2026-12-30T03:19:16Z', False)):
+            with self.subTest(started=started):
+                state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=[summary], heads={'7': 'abc'})
+                self.assertEqual('-X POST' in self.run_step(state, pr='', gate_head='abc')[1], again)
+
+    def test_the_step_reads_each_page_of_the_comments(self):
+        self.assertIn('gh api --paginate "repos/$REPO/issues/$pr/comments?since=$since&per_page=100"', step(RERUN))
 
     def test_a_newer_claude_result_runs_the_jobs_again(self):
         # The gates accept a Claude result only after its review run completes. Thus the end of that run is the time of the result.
@@ -322,15 +339,12 @@ class RerunDryRunTest(unittest.TestCase):
                 ('a job between the comment and the end', '2026-12-30T03:14:16Z', ('completed', '2026-12-30T03:14:30Z'), True),
                 ('a job after the end', '2026-12-30T03:14:40Z', ('completed', '2026-12-30T03:14:30Z'), False),
                 ('a review run in progress', '2026-12-30T03:14:16Z', ('in_progress', '2026-12-30T03:14:30Z'), False)):
-            for options in ({'pr': ''}, {'pr': '', 'gate_head': 'abc'}):
-                with self.subTest(name=name, options=options):
-                    state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=comments,
-                                       reviews={'55': dict(zip(('status', 'updated_at'), review))})
-                    if options.get('gate_head'):
-                        state['heads'] = {'7': 'abc'}
-                    done, log = self.run_step(state, **options)
-                    self.assertEqual(done.returncode, 0, done.stderr)
-                    self.assertEqual('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs' in log, again)
+            with self.subTest(name=name):
+                state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=comments, heads={'7': 'abc'},
+                                   reviews={'55': dict(zip(('status', 'updated_at'), review))})
+                done, log = self.run_step(state, pr='', gate_head='abc')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs' in log, again)
 
     def test_a_refused_rerun_fails_only_if_no_other_job_started_the_run(self):
         for status, code in (('queued', 0), ('completed', 1)):
