@@ -36,7 +36,7 @@ A project does the steps in their order, and its adoption issue records each com
 
 1. A change of only a normative file MUST start the conformance jobs. Put each normative file in `code` of `.github/gates.json`, if `level1` or a security list does not have it. The list `code` does not change the approval level.
 2. A project test MUST examine each normative file alone, and fail if no list matches it. A second file in the same change can hide the error.
-3. The check of a generated set MUST fail for an added, a removed and a changed file. This includes a file that Git does not track or ignores. `git diff --exit-code` does not find such a file. In a clean checkout, run the generator, then these lines with the generated folders:
+3. The check of a generated set MUST fail for an added, a removed and a changed file. This includes a file that Git does not track or ignores. `git diff --exit-code` does not find such a file. In a clean checkout, run the generator, then these lines. Name only the generated folders, and write no cache there. For example, use `python3 -B`.
 
    ```sh
    changes=$(git status --porcelain --untracked-files=all --ignored -- <folders>) || exit 1
@@ -247,8 +247,6 @@ Each repository has the same 4 required checks:
 | `cross-review` | Requires a clean review of the current head from the other harness | Shared gate |
 | `security-review` | Requires a security review if the trigger applies | Shared gate |
 | `acceptance` | Controls outside PRs, a reviewer disagreement and the `owner-needed` label | Shared gate |
-
-groundgate has a temporary exception: `outside-pr-paths` is a fifth required check. The check adds a control and removes none. The exception ends when groundgate pins the gates release that makes the agent config variants level 1 (mohanraj00/.github#23). Then groundgate adds `CHANGELOG.md` to `level1`, and removes the check, the required check setting and the `maintainer-approved` label. The `accepted` label of the PR and the owner approval of stage 2 do the work of that label. The next release of this standard removes this exception.
 
 - The gates run from the base branch, so a PR cannot change its own gate.
 - Package the gates as a composite action, so that the tools and the workflow cannot differ.

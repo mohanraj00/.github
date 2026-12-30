@@ -1,6 +1,6 @@
 # Known limits
 
-Release: v2026.12.0.
+Release: v2026.12.1.
 
 This page holds each known limit of the gates. A finding that the stop rule of the [standard](STANDARD.md#reviews) does not fix also goes here, with its reason. The threat model of the standard excludes an actor with write access.
 
@@ -80,6 +80,10 @@ gh run rerun <run-id> --failed
 ```
 
 The next review result or label change of the PR also starts the gates again.
+
+## Security review that starts after the gate passed (#74)
+
+If a security review of the head starts after `security-review` passed, the check does not become red again. A clean review of an earlier commit can give this pass, if the later commits touch no listed path. Codex posts findings as review threads, and the ruleset requires resolved threads. Thus the author must answer the findings before the merge. Do not merge while a review of the head is in progress.
 
 ## Levels of an old PR base (#62, P2)
 
