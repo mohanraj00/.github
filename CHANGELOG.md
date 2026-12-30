@@ -4,6 +4,8 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 
 ## v2026.12.1 (2026-12-30)
 
+Commit: `c45435adf7e54b2116260c8bc490626a097c1bcd`.
+
 - `docs/STANDARD.md` has the section "Conformance", with three adoption steps. A change of only a specification starts the conformance jobs, and the check of a generated set finds a file that Git does not track. A requirement map gives a test or an exception for each requirement (#77).
 - `security-review` also reads the status of the Codex security review in the summary comment. A clean receipt no longer passes if the review did not complete, or if a review of the current head has findings or is in progress. The gate waits at most 60 seconds for the final status (#74).
 - `gates-rerun` skips a canceled gate run. Before, it could select a canceled run that started in the same second as a failed run, and the check then stayed red after a clean review (#79).
