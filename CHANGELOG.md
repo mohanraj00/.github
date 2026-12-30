@@ -2,6 +2,14 @@
 
 Each release is a tag on `main`. A project repins to the commit of the tag. See [Repin to a release](docs/repin.md).
 
+## Unreleased
+
+- `docs/STANDARD.md` has the section "Conformance", with three adoption steps. A change of only a specification starts the conformance jobs, and the check of a generated set finds a file that Git does not track. A requirement map gives a test or an exception for each requirement (#77).
+
+Added repin steps:
+
+1. Read the section "Conformance" of `docs/STANDARD.md`. The standard is now Version 8. The copy of the text starts no step. Each project does the steps with its adoption issue. See [Adopt the conformance rules](docs/conformance.md).
+
 ## v2026.12.0 (2026-12-06)
 
 Commit: `dbbd1d360cf70ee161b98875034e74327ae1b093`.

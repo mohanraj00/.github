@@ -51,6 +51,7 @@ You need `git`, `make` and Python 3.12 or later. CI uses the Python 3 of `ubuntu
 | Task | Page |
 |---|---|
 | Add the gates to a project | [Adopt the gates](docs/adopt.md) |
+| Adopt the conformance rules in a project | [Adopt the conformance rules](docs/conformance.md) |
 | Move a project to a new release | [Repin to a release](docs/repin.md) |
 | Ask Claude to review a PR | [Claude review workflow](docs/claude-review-workflow.md) |
 | Review a PR with agy on your computer | [Local agy review](docs/agy-review.md) |
