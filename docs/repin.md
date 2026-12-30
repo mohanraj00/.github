@@ -19,10 +19,10 @@ Each pin of the gates action in each workflow of the project uses the same SHA.
 
 ## Example
 
-These commands repin a project to v2026.12.0. Run them from the root of the project checkout.
+These commands repin a project to v2026.12.1. Run them from the root of the project checkout.
 
 ```bash
-SHA=$(git ls-remote https://github.com/mohanraj00/.github.git 'refs/tags/v2026.12.0^{}' | cut -f1)
+SHA=$(git ls-remote https://github.com/mohanraj00/.github.git 'refs/tags/v2026.12.1^{}' | cut -f1)
 echo "$SHA"
 curl -fsSL "https://raw.githubusercontent.com/mohanraj00/.github/$SHA/docs/claude-review.yml" -o .github/workflows/claude-review.yml
 sed -i.bak "s|mohanraj00/.github/gates@[0-9a-f]\{40\}|mohanraj00/.github/gates@$SHA|" .github/workflows/gates.yml .github/workflows/ci.yml .github/workflows/claude-review.yml
@@ -35,9 +35,11 @@ The tag is an annotated tag, so the `^{}` form gives the commit. After the comma
 
 ## Result
 
-`echo` shows `dbbd1d360cf70ee161b98875034e74327ae1b093`. `grep` shows each pin line with this SHA.
+`echo` shows `c45435adf7e54b2116260c8bc490626a097c1bcd`. `grep` shows each pin line with this SHA.
 
 On the repin PR, the copy check of `security-review` proves each pin change and each exact copy. Then the PR needs no security review. The job summary shows `Security review: not needed. Each listed path is a proved copy or pin change.`
+
+The copy check does not prove `.github/workflows/gates-rerun.yml`. If a release changes this file, the repin PR needs a security review.
 
 ## Failure texts
 

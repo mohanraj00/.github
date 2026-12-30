@@ -58,10 +58,10 @@ A rerun cannot start a run again that ended with `startup_failure`. After the po
 
 ## Example
 
-This command sets the pin of step 6 in the 3 workflow files. `dbbd1d360cf70ee161b98875034e74327ae1b093` is the commit of release v2026.12.0. If the project does not use the Claude review, remove `claude-review.yml` from the command.
+This command sets the pin of step 6 in the 3 workflow files. `c45435adf7e54b2116260c8bc490626a097c1bcd` is the commit of release v2026.12.1. If the project does not use the Claude review, remove `claude-review.yml` from the command.
 
 ```bash
-SHA=dbbd1d360cf70ee161b98875034e74327ae1b093
+SHA=c45435adf7e54b2116260c8bc490626a097c1bcd
 sed -i.bak "s|mohanraj00/.github/gates@[0-9a-f]\{40\}|mohanraj00/.github/gates@$SHA|" .github/workflows/gates.yml .github/workflows/ci.yml .github/workflows/claude-review.yml
 rm .github/workflows/*.bak
 grep -rn "mohanraj00/.github/gates@" .github/workflows
