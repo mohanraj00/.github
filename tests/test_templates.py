@@ -129,6 +129,9 @@ if args[:2] == ['run', 'watch']:
 path = [a for a in args[1:] if a.startswith('repos/')][0]
 if path in state.get('fail', []):
     sys.exit(1)
+found = re.search(r'actions/runs/(\\d+)$', path)
+if found and found.group(1) in state.get('reviews', {}):
+    sys.exit(subprocess.run(['jq', '-r', args[args.index('--jq') + 1]], input=json.dumps(state['reviews'][found.group(1)]), text=True).returncode)
 if args[-1] == '.status':
     print(state.get('status_now', 'completed'))
     sys.exit(0)
@@ -291,7 +294,7 @@ class RerunDryRunTest(unittest.TestCase):
         done, log = self.run_step(state, pr='', gate_head='abc')
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', log)
-        self.assertIn('since=2026-12-30T03:14:16Z', log)
+        self.assertIn('since=2026-12-30T02:59:16Z', log)
         self.assertNotIn('pulls/8', log)
 
     def test_a_failed_run_with_no_newer_result_does_not_run_again(self):
@@ -312,9 +315,22 @@ class RerunDryRunTest(unittest.TestCase):
                     self.assertNotIn('-X POST', log)
 
     def test_a_newer_claude_result_runs_the_jobs_again(self):
-        comments = [self.comment('2026-12-30T03:19:12Z', 'github-actions[bot]', '<!-- claude-review:v2 kind=code head=x -->\nText')]
-        state = self.state('completed', 'failure', jobs=[self.failed_job('2026-12-30T03:14:16Z')], comments=comments)
-        self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', self.run_step(state)[1])
+        # The gates accept a Claude result only after its review run completes. Thus the end of that run is the time of the result.
+        comments = [self.comment('2026-12-30T03:14:10Z', 'github-actions[bot]', '<!-- claude-review:v2 kind=code head=x run=55 -->\nText')]
+        for name, started, review, again in (
+                ('a job before the comment', '2026-12-30T03:14:00Z', ('completed', '2026-12-30T03:14:30Z'), True),
+                ('a job between the comment and the end', '2026-12-30T03:14:16Z', ('completed', '2026-12-30T03:14:30Z'), True),
+                ('a job after the end', '2026-12-30T03:14:40Z', ('completed', '2026-12-30T03:14:30Z'), False),
+                ('a review run in progress', '2026-12-30T03:14:16Z', ('in_progress', '2026-12-30T03:14:30Z'), False)):
+            for options in ({'pr': ''}, {'pr': '', 'gate_head': 'abc'}):
+                with self.subTest(name=name, options=options):
+                    state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=comments,
+                                       reviews={'55': dict(zip(('status', 'updated_at'), review))})
+                    if options.get('gate_head'):
+                        state['heads'] = {'7': 'abc'}
+                    done, log = self.run_step(state, **options)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertEqual('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs' in log, again)
 
     def test_a_refused_rerun_fails_only_if_no_other_job_started_the_run(self):
         for status, code in (('queued', 0), ('completed', 1)):
