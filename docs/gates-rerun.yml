@@ -52,8 +52,8 @@ jobs:
           GATE_HEAD: ${{ github.event.workflow_run.name == 'Gates' && github.event.workflow_run.head_sha || '' }}
         run: |
           if [ -n "$PR" ]; then prs=$PR
-          elif [ -n "$GATE_HEAD" ]; then prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[] | select(.head.sha == env.GATE_HEAD) | .number')
-          else prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number'); fi
+          elif [ -n "$GATE_HEAD" ]; then prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '.[] | select(.head.sha == env.GATE_HEAD) | .number')
+          else prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number'); fi
           # The job waits at most 420 seconds in total, and at most 180 seconds for one run.
           deadline=$((SECONDS + 420))
           for pr in $prs; do

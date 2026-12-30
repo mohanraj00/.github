@@ -1,6 +1,6 @@
 # Known limits
 
-Release: v2026.12.1.
+Release: v2026.12.2.
 
 This page holds each known limit of the gates. A finding that the stop rule of the [standard](STANDARD.md#reviews) does not fix also goes here, with its reason. The threat model of the standard excludes an actor with write access.
 
@@ -73,7 +73,7 @@ Release v2026.11.0 and earlier had no step in [repin.md](repin.md) to copy `docs
 
 ## Gate run still in progress or in the queue after a result (#68, #84)
 
-GitHub runs the failed jobs of a run again only after the run completes. Thus a gate job can complete with a failure before the review result arrives, while another job of the same run waits for a runner. In release v2026.12.1 and earlier, the failed job then keeps its result. The next release fixes this: when a gate run fails, `gates-rerun` starts and compares the times of the results and of the failed jobs.
+GitHub runs the failed jobs of a run again only after the run completes. Thus a gate job can complete with a failure before the review result arrives, while another job of the same run waits for a runner. In release v2026.12.1 and earlier, the failed job then keeps its result. Release v2026.12.2 fixes this: when a gate run fails, `gates-rerun` starts and compares the times of the results and of the failed jobs.
 
 One case stays. The workflow token of `gates-rerun` starts a run again, and GitHub starts no workflow for most events of this token. Thus the end of such a run possibly does not start `gates-rerun`. If a gate is red after a clean review and the gate run is complete, run its failed jobs again:
 

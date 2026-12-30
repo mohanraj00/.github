@@ -2,18 +2,20 @@
 
 Each release is a tag on `main`. A project repins to the commit of the tag. See [Repin to a release](docs/repin.md).
 
-## Unreleased
+## v2026.12.2 (2026-12-30)
 
 - `classify` does not start the project jobs for an edit of only `CONSTITUTION.md` or `docs/STANDARD.md`. The two files keep their security review and their level 1. A project whose suite reads one of them adds it to `code` (#85).
 - A gate that failed before the review result came runs again when its gate run ends, also if the run was in the queue. The end of a failed gate run now starts `gates-rerun` (#84).
-- The requirement map has a third form, `duty`, for a part of a requirement that another party must do. An entry can have more than one form. The check of each present map still passes (#88).
+- `gates-rerun` reads each page of the open PRs. Before, it read only the first 100 open PRs (#89).
+- The requirement map has a third form, `duty`, for a part of a requirement that another party must do. An entry can have more than one form, and `duty` can be a list. Each present map stays valid (#88, #91).
+- `docs/STANDARD.md` has a rule for macOS: a PR runs at most one macOS job. On 2026-12-30 each project obeys it on `main`, so no project changes its `ci.yml` (#92).
 
 Added repin steps:
 
 1. Copy `docs/gates-rerun.yml` of the new SHA to `.github/workflows/gates-rerun.yml`.
 2. Copy `docs/STANDARD.md` of the new SHA to `docs/STANDARD.md`. The standard is now Version 9.
 3. Compare `docs/REVIEW.md` of the project with the text about the count in `docs/claude-review-workflow.md`.
-4. If the project has a requirement map, change each exception for a duty of another party to the form `duty`. This can be a separate PR.
+4. If the project has a requirement map, change each exception for a duty of another party to the form `duty`. This can be a separate PR. If the map uses a list of duties, the check of the project must first accept a list.
 
 ## v2026.12.1 (2026-12-30)
 

@@ -57,7 +57,7 @@ A project does the steps in their order, and its adoption issue records each com
 3. An entry has one or more of three forms. It replaces the citations of the cases for that requirement.
    - `tests` and `fault`: each test has a `tier` and a `test`, which is the ID of a test or a case. `fault` names one wrong behavior and the assertion that then fails.
    - `reason` and `issue`: an exception. The project has open work for it, and `issue` names this work. Two or more exceptions can use one issue. The adoption issue is not sufficient.
-   - `duty`: a part of the requirement that another party must do. `party` names the party. `text` is the exact sentence of the requirement that gives the duty. `reason` tells why the project cannot observe it. A duty has no issue.
+   - `duty`: a part of the requirement that another party must do. `party` names the party. `text` is the exact sentence of the requirement that gives the duty. `reason` tells why the project cannot observe it. A duty has no issue. If the requirement gives two or more duties, `duty` is a list with one object for each duty. Do not name a second duty in `reason`.
 
    Do not use `duty` for a rule that the project itself must obey. If the requirement also has such a rule, the entry MUST also have `tests` and `fault`, or `reason` and `issue`, for it.
 4. The project check MUST read the IDs from the specification, not from the map. It MUST fail for:
@@ -66,8 +66,9 @@ A project does the steps in their order, and its adoption issue records each com
    - an entry with a missing or an empty member;
    - a test that does not exist;
    - a `duty` whose `text` is not in that requirement. Compare the texts with each group of white space as one space;
-   - a `duty` whose `text` is the complete requirement, if the requirement has more than one MUST or SHOULD.
-5. The check MUST print the number of requirements, of those that only a case cites, of those with a test entry, of exceptions, and of duties. An entry with two forms counts in both. The check also prints the number of entries with only a `duty`.
+   - a `duty` whose `text` is the complete requirement, if the requirement has more than one MUST or SHOULD;
+   - an empty list in `duty`, or two objects of one list with the same `text`. Each object of a list obeys the rules for one `duty`.
+5. The check MUST print the number of requirements, of those that only a case cites, of those with a test entry, of exceptions, and of duties. An entry with two forms counts in both. An entry with a list of duties counts one time as a duty. The check also prints the number of entries with only a `duty`.
 6. Tests MUST show that the check fails for each fault of rule 4, and that a wrong expected result fails its case. If the set has digests, a test also changes an input file.
 7. `make check-conformance` MUST run this check and the local conformance tests. `make check` MUST include it one time. A project without a Makefile documents one command.
 
@@ -75,7 +76,7 @@ The check proves that each requirement has a test, an exception or a duty, and t
 
 A reader uses `fault` for that. Read the fault, then find the assertion in the test. If the assertion cannot fail for the fault, the entry is wrong. If this is not clear, put the fault in the code and run the test. It must fail. The code reviewer MUST do this comparison for each new or changed entry.
 
-For each new or changed `duty`, the code reviewer MUST also read the full requirement. If a part of it is a rule for the project and the entry has no form for that part, the entry is wrong. The check cannot find this.
+For each new or changed `duty`, the code reviewer MUST also read the full requirement. If a part of it is a rule for the project and the entry has no form for that part, the entry is wrong. If `reason` names a second duty, the entry is also wrong. The check cannot find this.
 
 ### Step 3: better tests
 
@@ -272,6 +273,7 @@ Each repository has the same 4 required checks:
 - Package the gates as a composite action, so that the tools and the workflow cannot differ.
 - Parse each workflow in CI. In a test, an invalid workflow passed the project check and both Codex reviews.
 - Use SHA pins, `permissions: {}`, job timeouts and `persist-credentials: false`.
+- A PR runs at most one macOS job, because GitHub has few free macOS runners. The other macOS jobs run on `main` and on request.
 - Enable Dependabot for actions with an exact copy of `docs/dependabot.yml` of `mohanraj00/.github` at `.github/dependabot.yml`. It has one group for all GitHub Actions updates and a monthly schedule, so each project gets one bump PR each month. The owner merges the bump PR, because it is level 1.
 - The Claude workflow uses the hardened aavanam form in each repository.
 - The main ruleset has squash only, linear history and resolved threads. It dismisses a stale approval when a push occurs. Remove classic protection.

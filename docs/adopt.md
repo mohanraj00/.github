@@ -1,6 +1,6 @@
 # Adopt the gates
 
-Release: v2026.12.1.
+Release: v2026.12.2.
 
 ## Purpose
 

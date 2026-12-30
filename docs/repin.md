@@ -1,6 +1,6 @@
 # Repin to a release
 
-Release: v2026.12.1.
+Release: v2026.12.2.
 
 ## Purpose
 
