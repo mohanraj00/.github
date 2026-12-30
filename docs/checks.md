@@ -84,6 +84,9 @@ Read the `Security review:` line before you ask for a review:
 | Text | Action |
 |---|---|
 | `The latest Codex security review has open findings. …` | Fix them and ask again, or write the answer on the PR and ask the owner to add `security-reviewed`. |
+| `The Codex summary gives the status "…" for the security review of …` | The review did not complete. Post `@codex security review` one more time for the same head. |
+| `The Codex summary says that the security review of … has findings…` | Fix them, or write the answer on the PR and ask the owner to add `security-reviewed`. |
+| `The Codex security review of … is in progress. …` | Wait for its result. A clean result starts the gate again. |
 | `The copy check failed closed (…)` | See [Repin to a release](repin.md). |
 | `The bump check failed closed (…)` | Comment `@dependabot rebase` on the PR. |
 
