@@ -9,7 +9,7 @@ The section "Conformance" of the [standard](STANDARD.md#conformance) gives the r
 | Step | Result | Approval |
 |---|---|---|
 | 1. The checks run | No change of a specification or of a generated set can pass without its tests. | Level 1 if the PR changes `.github/` |
-| 2. The requirement map | Each requirement has a test or an exception with a reason. | Level 0, because `tests/requirements.json` is not a level 1 path in the eight projects |
+| 2. The requirement map | Each requirement has a test, an exception with open work, or a duty of another party. | Level 0, because `tests/requirements.json` is not a level 1 path in the eight projects |
 | 3. Better tests | The tests find representative faults, and the cost of the suite is known. | Level 0 in most projects |
 
 Step 1 gives the most value for its cost. Do it first in each project. In step 2, start with vazhi and ottam, because their check already compares the clause IDs with the vectors. The other projects use what these two learn.
@@ -20,8 +20,8 @@ The counts are from the main branches on 2026-12-30. The number of entries is an
 
 | Project | Step 1 | Step 2 | Size |
 |---|---|---|---|
-| ottam ([#81](https://github.com/mohanraj00/ottam/issues/81)) | Complete for the specification. | 154 clause IDs, 137 cited. Move the 17 clauses of the table "Clauses with no vector" to the map. | Small |
-| vazhi ([#60](https://github.com/mohanraj00/vazhi/issues/60)) | Add the test of the normative files. | 128 clause IDs, all cited. Add an entry for each of the 13 clauses of the table "Clauses with an indirect vector". C-3 needs a new test with two calls in one process. | Small |
+| ottam ([#81](https://github.com/mohanraj00/ottam/issues/81)) | Complete for the specification. | Complete. The map has 49 entries: 46 with tests and 3 exceptions with open work. | Small |
+| vazhi ([#60](https://github.com/mohanraj00/vazhi/issues/60)) | Complete. | The map has 13 entries: 7 with tests and 6 exceptions. The 6 exceptions are duties of the application or of the owner of a table. Give them the form `duty`. D-8 also needs `tests`. | Small |
 | aavanam ([#345](https://github.com/mohanraj00/aavanam/issues/345)) | A test of the specification paths exists. The check of the activation records passes if Git fails, and it does not find an ignored file. | 631 active clause IDs, 503 cited. Add 128 entries, in one PR for each group of contract documents. | Large |
 | groundgate ([#973](https://github.com/mohanraj00/groundgate/issues/973)) | Correct the check of the generated set. Add the test of the normative files. | No IDs. At most 54 numbered sections. | Medium |
 | nookku ([#865](https://github.com/mohanraj00/nookku/issues/865)) | The same work as groundgate. | No IDs. At most 67 numbered sections. | Medium |
@@ -41,6 +41,7 @@ The check has these limits:
 - It does not find a normative rule with no ID. If a project counts sections, it also does not find a new rule in an old section. Rule 5 of step 1 is the control for this.
 - It proves that a test exists, not that its tier ran it. The CI job of the tier shows a skipped test.
 - It does not read the state of the issue of an exception, because the check uses no network.
+- It does not find a rule of the project that the author hides in a `duty`. The exact sentence in `text` makes this easy to see, but only the code reviewer finds it.
 
 ## Example of a wrong citation
 

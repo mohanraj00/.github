@@ -37,7 +37,7 @@ Head: 1a2b3c4"
 
 ## Result
 
-The CLI gives the review as structured output with 3 fields: `review` (the text), `findings` (the count) and `complete` (true if the model read all of the diff). The `review` job checks the fields. The `post` job posts the text with a marker. The marker count comes only from the `findings` field, never from a count line in the text. If the count is `0` for the current head, the `cross-review` check of a Codex-built or agy-built PR passes.
+The CLI gives the review as structured output with 3 fields: `review` (the text), `findings` (the count) and `complete` (true if the model read all of the diff). The `review` job checks the fields. The `post` job posts the text with a marker. The marker count comes only from the `findings` field, never from a count line in the text. If the structured output is not valid, the `review` job fails, and the comment has no marker. If `complete` is false, or the text does not agree with the count, the marker gives `findings=unknown`. If the count is `0` for the current head, the `cross-review` check of a Codex-built or agy-built PR passes.
 
 ## Limits of the requests
 

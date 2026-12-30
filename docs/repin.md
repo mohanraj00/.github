@@ -13,7 +13,7 @@ Each pin of the gates action in each workflow of the project uses the same SHA.
 1. Get the full commit SHA of the release tag. Use the SHA, not the tag.
 2. In `.github/workflows/gates.yml`, change the SHA of the gates action to this SHA.
 3. In the `check: classify` step of `.github/workflows/ci.yml`, change the SHA of the gates action to the same SHA. This step selects the project jobs. If it keeps the old SHA, it uses the old path lists.
-4. If the project has the Claude review workflow, copy `docs/claude-review.yml` of that SHA to `.github/workflows/claude-review.yml`, and keep only the project values. Then change the SHA of the gates action in that file to the same SHA. Then copy `gates/claude_review.py` of that SHA to `tools/claude_review.py`.
+4. If the project has the Claude review workflow, copy `docs/claude-review.yml` of that SHA to `.github/workflows/claude-review.yml`, and keep only the project values. Then change the SHA of the gates action in that file to the same SHA. Then copy `gates/claude_review.py` of that SHA to `tools/claude_review.py`. If one of the two files changes, compare `docs/REVIEW.md` of the project with it, and correct each sentence that is no longer true.
 5. Do the added steps of the release in [CHANGELOG.md](../CHANGELOG.md).
 6. Open the PR. It is level 1, because it changes `.github/`. The owner merges it.
 
