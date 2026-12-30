@@ -1,6 +1,6 @@
 # .github
 
-Shared project standard and CI gates. Release: v2026.12.1.
+Shared project standard and CI gates. Release: v2026.12.2.
 
 This repository gives each project of the owner:
 

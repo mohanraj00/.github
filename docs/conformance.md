@@ -20,8 +20,8 @@ The counts are from the main branches on 2026-12-30. The number of entries is an
 
 | Project | Step 1 | Step 2 | Size |
 |---|---|---|---|
-| ottam ([#81](https://github.com/mohanraj00/ottam/issues/81)) | Complete for the specification. | Complete. The map has 49 entries: 46 with tests and 3 exceptions with open work. | Small |
-| vazhi ([#60](https://github.com/mohanraj00/vazhi/issues/60)) | Complete. | The map has 13 entries: 7 with tests and 6 exceptions. The 6 exceptions are duties of the application or of the owner of a table. Give them the form `duty`. D-8 also needs `tests`. | Small |
+| ottam ([#81](https://github.com/mohanraj00/ottam/issues/81)) | Complete for the specification. | Complete. The map has 65 entries: 60 with tests, 3 exceptions with open work and 11 with a duty. An entry can have two forms. If a `reason` names a second duty, change `duty` to a list. | Small |
+| vazhi ([#60](https://github.com/mohanraj00/vazhi/issues/60)) | Complete. | Complete. The map has 15 entries: 12 with tests and 8 with a duty. An entry can have two forms. | Small |
 | aavanam ([#345](https://github.com/mohanraj00/aavanam/issues/345)) | A test of the specification paths exists. The check of the activation records passes if Git fails, and it does not find an ignored file. | 631 active clause IDs, 503 cited. Add 128 entries, in one PR for each group of contract documents. | Large |
 | groundgate ([#973](https://github.com/mohanraj00/groundgate/issues/973)) | Correct the check of the generated set. Add the test of the normative files. | No IDs. At most 54 numbered sections. | Medium |
 | nookku ([#865](https://github.com/mohanraj00/nookku/issues/865)) | The same work as groundgate. | No IDs. At most 67 numbered sections. | Medium |

@@ -145,6 +145,8 @@ if 'jobs' in path or '/comments' in path or ('state=open' in path and state.get(
         value = [x for x in state.get('comments', [RECEIPT]) if x['updated_at'] >= since]
     else:
         value = [{'number': int(n), 'head': {'sha': sha}} for n, sha in state['heads'].items()]
+        if '--paginate' not in args:  # the API gives one page
+            value = value[:state.get('page', 100)]
     sys.exit(subprocess.run(['jq', '-r', args[args.index('--jq') + 1]], input=json.dumps(value), text=True).returncode)
 for pattern, key in ((r'pulls\\?state=open', 'open'), (r'pulls/(\\d+)$', 'pulls'),
                      (r'gates.yml/runs\\?head_sha=(\\w+)', 'runs'), (r'actions/runs/(\\d+)$', 'conclusion')):
@@ -327,6 +329,17 @@ class RerunDryRunTest(unittest.TestCase):
             with self.subTest(started=started):
                 state = self.state('completed', 'failure', jobs=[self.failed_job(started)], comments=[summary], heads={'7': 'abc'})
                 self.assertEqual('-X POST' in self.run_step(state, pr='', gate_head='abc')[1], again)
+
+    def test_the_step_reads_each_page_of_the_open_prs(self):
+        # The PR of the event is on the second page (#89).
+        for name, gate_head, jobs in (('the end of a gate run', 'abc', [self.failed_job('2026-12-30T02:34:00Z')]), ('the end of a Claude run', '', [])):
+            with self.subTest(name=name):
+                state = self.state('completed', 'failure', jobs=jobs, heads={'8': 'def', '7': 'abc'}, page=1, pulls={'7': 'abc', '8': 'def'})
+                done, log = self.run_step(state, pr='', gate_head=gate_head)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn('-X POST repos/o/r/actions/runs/11/rerun-failed-jobs', log)
+        for text in (RERUN, OWN_RERUN):
+            self.assertEqual(text.count('gh api --paginate "repos/$REPO/pulls?state=open&per_page=100"'), text.count('/pulls?state=open'))
 
     def test_the_step_reads_each_page_of_the_comments(self):
         self.assertIn('gh api --paginate "repos/$REPO/issues/$pr/comments?since=$since&per_page=100"', step(RERUN))
