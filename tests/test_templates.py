@@ -135,11 +135,15 @@ if found and found.group(1) in state.get('reviews', {}):
 if args[-1] == '.status':
     print(state.get('status_now', 'completed'))
     sys.exit(0)
+if 'run_started_at' in args[-1]:
+    print(state.get('run_started', '2026-12-30T02:33:00Z'))
+    sys.exit(0)
 if '-X' in args:
     sys.exit(0)
 if 'jobs' in path or '/comments' in path or ('state=open' in path and state.get('heads')):  # the real filter reads the list of the API
     if '/jobs' in path:
-        value = {'jobs': state.get('jobs', [{'conclusion': 'failure', 'started_at': '2026-12-30T02:34:00Z'}])}
+        value = state.get('jobs', [{'conclusion': 'failure', 'started_at': '2026-12-30T02:34:00Z'}])
+        value = {'jobs': value[re.search(r'runs/(\\d+)/jobs', path).group(1)] if isinstance(value, dict) else value}
     elif '/comments' in path:
         since = re.search(r'since=([^&]+)', path).group(1)
         value = [x for x in state.get('comments', [RECEIPT]) if x['updated_at'] >= since]
@@ -313,6 +317,43 @@ class RerunDryRunTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertIn('No review result is newer than the failed jobs of gate run 11 of PR 7.', done.stdout)
                 self.assertNotIn('-X POST', log)
+
+    def test_a_failed_job_with_no_start_time_uses_the_start_of_the_run(self):
+        # GitHub gives a new start time to each new attempt of a run, so the fallback makes no loop (#94).
+        result = [self.comment('2026-12-30T03:19:12Z')]
+        for name, jobs, run_started, again in (
+                ('a result after the start of the run', [self.failed_job(None)], '2026-12-30T03:14:00Z', True),
+                ('a result before the start of the run', [self.failed_job(None)], '2026-12-30T03:20:00Z', False),
+                ('no job', [], '2026-12-30T03:14:00Z', True),
+                ('one job with a start time', [self.failed_job('2026-12-30T03:21:00Z'), self.failed_job(None)], '2026-12-30T03:14:00Z', True),
+                ('no start time of the run', [self.failed_job(None)], '', False)):
+            with self.subTest(name=name):
+                state = self.state('completed', 'failure', jobs=jobs, comments=result, heads={'7': 'abc'}, run_started=run_started)
+                done, log = self.run_step(state, pr='', gate_head='abc')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn('error', done.stderr)
+                self.assertEqual('-X POST' in log, again)
+
+    def test_a_valid_start_time_is_used_before_the_start_of_the_run(self):
+        state = self.state('completed', 'failure', jobs=[self.failed_job('2026-12-30T03:20:00Z')], comments=[self.comment('2026-12-30T03:19:12Z')],
+                           heads={'7': 'abc'}, run_started='2026-12-30T03:14:00Z')
+        done, log = self.run_step(state, pr='', gate_head='abc')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('-X POST', log)
+
+    def test_a_pr_with_no_start_time_does_not_stop_the_later_prs(self):
+        # Two open PRs can have the same head. The first run has no time at all, and the second run has a failed job (#94).
+        for run_started in ('', '2026-12-30T03:20:00Z'):
+            with self.subTest(run_started=run_started):
+                state = self.state('completed', heads={'7': 'abc', '8': 'abc'}, pulls={'7': 'abc', '8': 'def'}, run_started=run_started,
+                                   runs={'abc': [gate_run(11, 'completed')], 'def': [gate_run(12, 'completed')]},
+                                   comments=[self.comment('2026-12-30T03:19:12Z')],
+                                   jobs={'11': [self.failed_job(None)], '12': [self.failed_job('2026-12-30T03:14:16Z')]})
+                state['conclusion'] = {'11': 'failure', '12': 'failure'}
+                done, log = self.run_step(state, pr='', gate_head='abc')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn('actions/runs/11/rerun', log)
+                self.assertIn('-X POST repos/o/r/actions/runs/12/rerun-failed-jobs', log)
 
     def test_an_event_of_a_reviewer_always_runs_the_failed_jobs_again(self):
         # One result gives one event, so no time is necessary. Only the end of a gate run can make a loop.

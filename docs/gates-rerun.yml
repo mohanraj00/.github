@@ -78,7 +78,11 @@ jobs:
               # that run. Its comment can be some minutes older.
               if [ -n "$GATE_HEAD" ]; then
                 new=0
-                first=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .started_at] | min // ""')
+                # A job that failed before it started can have no start time. Then use the start of the run. GitHub changes that time for
+                # each new attempt, so there is no loop (#94).
+                begin=$(gh api "repos/$REPO/actions/runs/$run" --jq '.run_started_at // ""')
+                first=$(BEGIN=$begin gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .started_at // env.BEGIN] | min // env.BEGIN')
+                if [ -z "$first" ]; then echo "Gate run $run of PR $pr has no start time. Run its failed jobs again."; continue; fi
                 since=$(jq -rn --arg first "$first" '$first | fromdate - 900 | todate')
                 results=$(FIRST=$first gh api --paginate "repos/$REPO/issues/$pr/comments?since=$since&per_page=100" --jq '.[] | if .user.login == "chatgpt-codex-connector[bot]" then select(.updated_at >= env.FIRST) | "codex" elif .user.login == "github-actions[bot]" then .body | capture("^<!-- claude-review:v2 [^>]* run=(?<run>[0-9]+) -->") | .run else empty end')
                 for result in $results; do

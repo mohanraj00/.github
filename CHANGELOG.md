@@ -2,6 +2,14 @@
 
 Each release is a tag on `main`. A project repins to the commit of the tag. See [Repin to a release](docs/repin.md).
 
+## Unreleased
+
+- `gates-rerun` does not stop if a failed gate job has no start time. It uses the start time of the gate run, and it continues with the other PRs (#94).
+
+Added repin steps:
+
+1. Copy `docs/gates-rerun.yml` of the new SHA to `.github/workflows/gates-rerun.yml`. The file has no pin, so this step is also correct without a repin.
+
 ## v2026.12.2 (2026-12-30)
 
 Commit: `078470b3135111b4fbeb4c902c9a928db63b0dcd`.
