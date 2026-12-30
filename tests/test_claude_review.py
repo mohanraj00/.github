@@ -153,6 +153,9 @@ class CommentTest(unittest.TestCase):
         # The two texts of #25.
         progress = 'I read the whole diff in ranges. This is the final review.'
         for text, structured, count in ((progress + '\n\nFindings: 0\nNo defect.', '0', '0'),
+                                        # #75: an introduction with a code span before the count line.
+                                        ('I read the diff of `.github/gates.json`.\nFindings: 0\nNo defect.', '0', '0'),
+                                        ('I read the diff of `.github/gates.json`.\nFindings: 0\nNo defect.', '2', 'unknown'),
                                         (progress + '\n\nFindings: 1\n\n1. P2 src/a.py:3: the input is not checked.', '1', '1'),
                                         (progress + '\n\nNo defect.', '0', '0'),
                                         (progress + '\n\n1. P2 src/a.py:3: the input is not checked.', '1', '1')):

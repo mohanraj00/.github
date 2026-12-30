@@ -34,6 +34,7 @@ STORAGE = re.compile(r'^I\d{4} [\d:.]+ +\d+ composite_token_storage\.go:\d+\] Us
 # The login check sends this prompt. A signed-in agy answers it. An agy with no login asks for a browser sign-in instead.
 PROBE = 'Reply with the word ok.'
 PROBE_TIMEOUT = 60
+RULE_FILES = ['CONSTITUTION.md', 'AGENTS.md']
 SIGN_IN = re.compile(r'sign[ -]?in|log[ -]?in|authenticat|oauth|accounts\.google\.com|open (this|the following) (url|link)', re.I)
 
 
@@ -86,13 +87,15 @@ def refresh(path):
 
 def review(base, head, kind, timeout, work):
     """Return (report or None, status). The full output stays in work/<kind>."""
-    rules = ''.join('\n\n# %s (from %s)\n\n' % (name, base) + git('show', base + ':' + name) for name in ['CONSTITUTION.md', 'AGENTS.md'])
+    present = [x for x in RULE_FILES if git('ls-tree', '--name-only', base, '--', x)]
+    rules = ''.join('\n\n# %s (from %s)\n\n' % (name, base) + git('show', base + ':' + name) for name in present)
     body, cut = diff(base + '...' + head)
     prompt = (SECURITY if kind == 'security' else REVIEW).format(base=base) + RULES + rules + '\n\n# Diff\n\n```diff\n' + body + '```\n'
     record = work / kind
     record.mkdir()
     isolated = TOKEN.is_file()
-    status = {'reviewer': 'agy', 'kind': kind, 'base': base, 'head': head, 'diff_cut': cut, 'isolated_home': isolated}
+    status = {'reviewer': 'agy', 'kind': kind, 'base': base, 'head': head, 'diff_cut': cut, 'isolated_home': isolated,
+              'missing_rules': [x for x in RULE_FILES if x not in present]}
     # agy runs headless and sandboxed in an empty directory. The diff is in the prompt. stdin stays empty, because a stdin prompt hangs agy.
     with tempfile.TemporaryDirectory() as empty, tempfile.TemporaryDirectory() as home:
         env = {k: os.environ[k] for k in KEEP if k in os.environ}
@@ -186,6 +189,8 @@ def main(argv=None):
         print('%s (agy %s):\n\nBase: %s (%s). Head: %s.\n' % ('Review' if kind == 'code' else 'Security review', version, a.base, base[:12], head[:12]))
         if status['diff_cut']:
             print('- The diff was cut at %d bytes. Get a manual review of the rest.' % LIMIT)
+        if status['missing_rules']:
+            print('- The base has no %s, so the review did not use it.' % ' and no '.join(status['missing_rules']))
         if not status['isolated_home']:
             print('- agy ran with your real HOME, because the login is not in a file. Your global MCP servers possibly loaded.')
         if kind == 'security':

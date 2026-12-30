@@ -59,6 +59,7 @@ The tool reads `.github/gates.json` of the base revision to select the security 
 | `agy has no working login: … Sign in to agy, then run this again.` | The login test failed. | Sign in to agy. |
 | `use a work directory outside the checkout: …` | `--work` is in the project checkout. | Use a different directory. |
 | `work directory is not empty: …` | `--work` holds files. | Use a new directory. |
+| `The base has no AGENTS.md, so the review did not use it.` | The base revision has no such rule file. | None. The review ran with the other rules. |
 | `The diff was cut at 90000 bytes. Get a manual review of the rest.` | The diff is too large. | Get a manual review of the rest. |
 | `agy did not give a review (…). Get a manual review.` | agy timed out or failed. | Get a manual review. |
 | `HEAD changed during the review. This report covers <SHA> only.` | A commit occurred during the review. | Run the review again. |
