@@ -203,21 +203,40 @@ class RerunDryRunTest(unittest.TestCase):
         result.update(extra)
         return result
 
-    def test_a_queued_run_is_skipped_with_no_wait(self):
-        done, log = self.run_step(self.state('queued'))
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn('Gate run 11 of PR 7 is queued.', done.stdout)
-        self.assertNotIn('run watch', log)
-        self.assertNotIn('timeout', log)
-        self.assertNotIn('-X POST', log)
-        self.assertNotIn('actions/runs/11', log)
+    def test_a_run_with_no_started_job_is_skipped_with_no_wait(self):
+        waiting = {'status': 'queued', 'conclusion': None}
+        passed = {'status': 'completed', 'conclusion': 'success'}  # a new attempt also lists the jobs that passed before
+        for status in ('queued', 'waiting', 'pending', 'requested'):
+            for name, jobs in (('no job', []), ('jobs in the queue', [waiting, waiting]), ('a job that passed', [passed, waiting])):
+                with self.subTest(status=status, name=name):
+                    done, log = self.run_step(self.state(status, jobs=jobs))
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn('Gate run 11 of PR 7 is %s, and no job' % status, done.stdout)
+                    self.assertNotIn('run watch', log)
+                    self.assertNotIn('timeout', log)
+                    self.assertNotIn('-X POST', log)
 
-    def test_each_status_that_did_not_start_is_skipped(self):
-        for status in ('waiting', 'pending', 'requested'):
-            done, log = self.run_step(self.state(status))
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertNotIn('run watch', log)
-            self.assertNotIn('-X POST', log)
+    def test_a_queued_run_with_a_started_job_runs_again_after_the_wait(self):
+        # One job read the comments before the result came, and another job keeps the run in the queue (#97).
+        waiting = {'status': 'queued', 'conclusion': None}
+        for name, job in (('a failed job', {'status': 'completed', 'conclusion': 'failure'}),
+                          ('a job in progress', {'status': 'in_progress', 'conclusion': None})):
+            with self.subTest(name=name):
+                done, log = self.run_step(self.state('queued', 'failure', jobs=[job, waiting]))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                lines = log.splitlines()
+                watch = [n for n, line in enumerate(lines) if line.startswith('run watch 11 ')]
+                again = [n for n, line in enumerate(lines) if '-X POST repos/o/r/actions/runs/11/rerun-failed-jobs' in line]
+                self.assertEqual((len(watch), len(again)), (1, 1), log)
+                self.assertLess(watch[0], again[0])
+                self.assertIn('timeout 180', log)
+
+    def test_a_queued_run_that_does_not_complete_in_time_is_not_run_again(self):
+        jobs = [{'status': 'completed', 'conclusion': 'failure'}, {'status': 'queued', 'conclusion': None}]
+        done, log = self.run_step(self.state('queued', jobs=jobs, watch_exit={'11': 124}))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('is still in progress', done.stdout)
+        self.assertNotIn('-X POST', log)
 
     def test_a_completed_failed_run_runs_again_with_no_wait(self):
         done, log = self.run_step(self.state('completed', 'failure'))
@@ -265,7 +284,7 @@ class RerunDryRunTest(unittest.TestCase):
     def test_a_newer_queued_run_wins_over_a_failed_run(self):
         runs = [gate_run(12, 'completed', 'failure'), gate_run(13, 'queued')]
         done, log = self.run_step(self.state('', runs={'abc': runs}))
-        self.assertIn('Gate run 13 of PR 7 is queued.', done.stdout)
+        self.assertIn('Gate run 13 of PR 7 is queued,', done.stdout)
         self.assertNotIn('-X POST', log)
 
     def test_a_head_with_only_canceled_runs(self):
@@ -287,10 +306,6 @@ class RerunDryRunTest(unittest.TestCase):
 
     def failed_job(self, started, conclusion='failure'):
         return {'conclusion': conclusion, 'started_at': started}
-
-    def test_a_queued_run_starts_the_workflow_again_when_it_completes(self):
-        done, _ = self.run_step(self.state('queued'))
-        self.assertIn('This workflow starts again if the run fails.', done.stdout)
 
     def test_a_job_that_failed_before_the_result_runs_again_after_the_run(self):
         # The times of #84: one job failed, the result came, and a later job kept the run in the queue.

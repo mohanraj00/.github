@@ -5,6 +5,7 @@ Each release is a tag on `main`. A project repins to the commit of the tag. See 
 ## Unreleased
 
 - `gates-rerun` does not stop if a failed gate job has no start time. It uses the start time of the gate run, and it continues with the other PRs (#94).
+- `gates-rerun` waits for a gate run in the queue if one of its jobs is in progress or failed, and then runs the failed jobs again. Before, a check stayed red after a clean review if the workflow token had started that run (#97).
 - A clean Claude review with a nit no longer gives `findings=unknown`. The prompt says that a nit is not a finding, and that its line starts with `Nit:`. The check of the count does not change (#95).
 
 Added repin steps:

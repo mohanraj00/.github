@@ -57,8 +57,14 @@ jobs:
             latest=$(gh api "repos/$REPO/actions/workflows/gates.yml/runs?head_sha=$head&event=pull_request_target&per_page=100" --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | max_by([.created_at, .id]) | select(.) | "\(.id) \(.status)"')
             read -r run status <<< "$latest"
             if [ -z "$run" ]; then echo "No gate run for PR $pr at head $head. A canceled run does not count. To start a run, edit the PR text."; continue; fi
-            # Do not hold a runner while the gate run waits for one. A run in the queue can already have a failed job (#84).
-            if [ "$status" != in_progress ] && [ "$status" != completed ]; then echo "Gate run $run of PR $pr is $status. A job that starts later reads the new result. This workflow starts again if the run fails."; continue; fi
+            # Do not hold a runner for a gate run in which no job has started. But a run in the queue can already have a job that
+            # read the comments before the result came, and the end of the run does not always start this workflow (#97). A new
+            # attempt also lists the jobs that passed in an earlier attempt, so a job that passed does not count.
+            if [ "$status" != in_progress ] && [ "$status" != completed ]; then
+              started=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.status == "in_progress" or (.status == "completed" and .conclusion != "success" and .conclusion != "skipped"))] | length')
+              if [ "$started" = 0 ]; then echo "Gate run $run of PR $pr is $status, and no job of it is in progress or failed. A job that starts later reads the new result."; continue; fi
+              status=in_progress
+            fi
             # A run in progress can read the comments before the reviewer posts, so wait a short time for it to complete.
             if [ "$status" = in_progress ]; then
               wait=$((deadline - SECONDS)); if [ "$wait" -gt 180 ]; then wait=180; fi
